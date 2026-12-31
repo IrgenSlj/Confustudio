@@ -86,6 +86,11 @@ impl Preset {
         self.load(project, block).is_none()
     }
 
+    /// Whether it is `module`'s called `name`.
+    fn is(&self, module: &str, name: &str) -> bool {
+        self.module == module && self.name == name
+    }
+
     /// The preset as the settings keep it.
     pub fn value(&self) -> Value {
         let params = (self.params.iter())
@@ -124,6 +129,8 @@ impl Preset {
 /// the one it plays.
 pub(crate) struct Sounds {
     all: Vec<Preset>,
+    /// Where the player's own start.
+    own: usize,
     at: Option<usize>,
 }
 
@@ -134,9 +141,10 @@ impl Sounds {
         let mut all = Preset::ours(block.module);
         // One the player kept under the same name stands in its place.
         all.retain(|p| !mine().any(|own| own.name == p.name));
+        let own = all.len();
         all.extend(mine().cloned());
         let at = all.iter().position(|p| p.matches(project, block));
-        Self { all, at }
+        Self { all, own, at }
     }
 
     /// Whether there are any.
@@ -154,6 +162,11 @@ impl Sounds {
     pub fn names(&self) -> impl Iterator<Item = (&str, bool)> {
         let on = |i| Some(i) == self.at;
         (self.all.iter().enumerate()).map(move |(i, p)| (p.name.as_str(), on(i)))
+    }
+
+    /// Whether the one at `at` is the player's own.
+    pub fn is_own(&self, at: usize) -> bool {
+        at >= self.own
     }
 
     /// The name of the one at `at`.
@@ -262,7 +275,11 @@ impl Arrivals {
         match answer {
             Answer::Skip => return,
             Answer::Replace => {}
-            Answer::Both => preset.name = self.free(kept, &preset),
+            Answer::Both => {
+                let waits = |name: &str| self.asked.iter().any(|p| p.is(&preset.module, name));
+                let taken = |name: &str| params(kept, &preset.module, name).is_some();
+                preset.name = numbered(&preset.name, |name| taken(name) || waits(name));
+            }
         }
         self.join(kept, preset);
     }
@@ -271,28 +288,24 @@ impl Arrivals {
         *kept = with(kept, preset);
         self.came += 1;
     }
+}
 
-    /// `preset`'s name with the first number no other sound has it with.
-    fn free(&self, kept: &[Preset], preset: &Preset) -> String {
-        let taken = |name: &str| {
-            let waits = |p: &Preset| p.module == preset.module && p.name == name;
-            params(kept, &preset.module, name).is_some() || self.asked.iter().any(waits)
-        };
-        let numbered = |n: usize| {
-            let end = format!(" {n}");
-            let room = NAME - end.len();
-            preset.name.chars().take(room).collect::<String>() + &end
-        };
-        let mut names = (2..).map(numbered);
-        names.find(|name| !taken(name)).unwrap_or_default()
-    }
+/// `name` with the first number that makes it one not `taken`.
+fn numbered(name: &str, taken: impl Fn(&str) -> bool) -> String {
+    let with = |n: usize| {
+        let end = format!(" {n}");
+        let room = NAME - end.len();
+        name.chars().take(room).collect::<String>() + &end
+    };
+    let mut names = (2..).map(with);
+    names.find(|name| !taken(name)).unwrap_or_default()
 }
 
 /// The settings of `module`'s sound called `name`, the player's or ours.
 fn params(kept: &[Preset], module: &str, name: &str) -> Option<BTreeMap<String, f64>> {
     let ours = Preset::ours(module);
     (kept.iter().chain(&ours))
-        .find(|p| p.module == module && p.name == name)
+        .find(|p| p.is(module, name))
         .map(|p| p.params.clone())
 }
 
@@ -300,12 +313,37 @@ fn params(kept: &[Preset], module: &str, name: &str) -> Option<BTreeMap<String, 
 /// has its name.
 pub(crate) fn with(kept: &[Preset], preset: Preset) -> Vec<Preset> {
     let mut all = kept.to_vec();
-    let same = |p: &Preset| p.module == preset.module && p.name == preset.name;
-    match all.iter_mut().find(|p| same(p)) {
+    match all.iter_mut().find(|p| p.is(&preset.module, &preset.name)) {
         Some(old) => *old = preset,
         None => all.push(preset),
     }
     all
+}
+
+/// Those `kept` without `module`'s called `name`.
+pub(crate) fn without(kept: &[Preset], (module, name): (&str, &str)) -> Vec<Preset> {
+    let stays = |p: &&Preset| !p.is(module, name);
+    kept.iter().filter(stays).cloned().collect()
+}
+
+/// Those `kept` with `module`'s called `name` under the name `to`, in its
+/// place; a name another sound has gets a number, and an empty one changes
+/// nothing.
+pub(crate) fn renamed(
+    kept: &[Preset],
+    (module, name): (&str, &str),
+    to: &str,
+) -> Option<Vec<Preset>> {
+    let to: String = to.trim().chars().take(NAME).collect();
+    let at = kept.iter().position(|p| p.is(module, name))?;
+    if to.is_empty() || to == name {
+        return None;
+    }
+    let others = without(kept, (module, name));
+    let taken = |name: &str| params(&others, module, name).is_some();
+    let mut all = kept.to_vec();
+    all[at].name = if taken(&to) { numbered(&to, taken) } else { to };
+    Some(all)
 }
 
 #[cfg(test)]
@@ -361,6 +399,35 @@ mod tests {
             let named: Vec<_> = named.map(|p| (&*p.name, p.params["intensity"])).collect();
             assert_eq!(named, dub);
         }
+    }
+
+    /// A preset keeps its place under its new name, and never takes the name
+    /// of another sound, ours or the player's.
+    #[test]
+    fn a_new_name_is_no_one_elses() {
+        let ours = Preset::ours(kit::DESCRIPTOR.id).remove(0);
+        let drums = Preset {
+            name: "Mine".to_owned(),
+            ..ours.clone()
+        };
+        let kept = [echo("Dub", 0.25), echo("Tail", 0.5), drums];
+        let names = |of: (&str, &str), to: &str| {
+            let all = renamed(&kept, of, to)?;
+            Some(all.into_iter().map(|p| p.name).collect::<Vec<_>>())
+        };
+        let dub = ("confu.echo", "Dub");
+        for (to, name) in [(" Far ", "Far"), ("Tail", "Tail 2"), ("Mine", "Mine")] {
+            assert_eq!(names(dub, to).expect("a name"), [name, "Tail", "Mine"]);
+        }
+        for to in ["", "  ", "Dub"] {
+            assert_eq!(names(dub, to), None, "{to:?} changes nothing");
+        }
+        assert_eq!(names(("confu.echo", "Mine"), "Far"), None, "the drums' own");
+        let two = names((&ours.module, "Mine"), &ours.name).expect("a name");
+        assert_eq!(two[2], format!("{} 2", ours.name));
+        let left = without(&kept, dub);
+        assert_eq!(left, kept[1..]);
+        assert_eq!(without(&kept, ("confu.echo", "Mine")), kept);
     }
 
     /// A sound of ours counts as one there is, and a number never takes the

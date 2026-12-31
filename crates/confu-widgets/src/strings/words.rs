@@ -304,6 +304,8 @@ strings! {
     PedalPlace: "Place {}";
     LastPedal: "Last";
     SaveAsPreset: "Save as preset…";
+    RenameNamed: "Rename {}";
+    NewNameFor: "New name for {}";
     PreviousPreset: "Previous {} sound preset";
     NextPreset: "Next {} sound preset";
     SavePreset: "Save the {} sound as a preset";

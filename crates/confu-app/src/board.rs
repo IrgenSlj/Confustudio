@@ -406,6 +406,8 @@ mod tests {
         let mut keys = want.clone();
         keys.push("Panama Automatic");
         keys.push(Text::CloseEffectList.name());
+        // The presets' at the foot of the rack.
+        keys.extend([Text::ExportPresets.name(), Text::ImportPresets.name()]);
         assert_eq!(h.buttons(), keys, "the cards, then the key that shuts them");
         let first = sides(cards[0].get("card").expect("a card"));
         let origin = (h.find(want[0], Role::Button).and_then(|n| n.bounds()))

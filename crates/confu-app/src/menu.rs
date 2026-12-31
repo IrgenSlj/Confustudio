@@ -1,12 +1,13 @@
 //! A list that drops from a key: a tap or Enter chooses one of its rows and
 //! shuts it; a tap elsewhere or Escape shuts it with no choice. A finger or
-//! the wheel scrolls a list longer than its room.
+//! the wheel scrolls a list longer than its room. A row that is the player's
+//! own ends with two keys: one renames it, one deletes it once it is sure.
 
 use confu_widgets::strings::Text;
 use confu_widgets::style::colour;
 use confu_widgets::tokens::Tokens;
 use egui::accesskit::{HasPopup, Role};
-use egui::{Align2, FontId, Id, Key, Order, Rect, Response, Sense, Stroke, Ui, WidgetInfo};
+use egui::{Align2, FontId, Id, Key, Order, Rect, Response, Sense, Shape, Stroke, Ui, WidgetInfo};
 use egui::{pos2, vec2};
 
 use crate::asks::Asks;
@@ -15,8 +16,12 @@ use crate::room::Roll;
 
 /// The window's gap from its key.
 const GAP: f32 = 4.0;
-/// The mark of the row that is on.
-const MARK: f32 = 3.0;
+/// The mark of the row that is on, and half as long as the signs on the keys
+/// of a row, in row heights.
+const MARK: f32 = 0.07;
+const SIGN: f32 = 0.14;
+/// The width of a sign's lines, in signs.
+const LINE: f32 = 0.25;
 
 /// A row of the list.
 pub(crate) struct Row<'a> {
@@ -25,6 +30,8 @@ pub(crate) struct Row<'a> {
     pub on: bool,
     /// Whether a line parts it from the row before.
     pub apart: bool,
+    /// Whether it is the player's own, to rename and to delete.
+    pub own: bool,
 }
 
 /// The list of one key, while it is open.
@@ -33,6 +40,8 @@ pub(crate) struct Menu {
     roll: Roll,
     /// Whether it has been drawn: its first frame gives a row the focus.
     drawn: bool,
+    /// The row that asks whether to delete it.
+    asks: Option<usize>,
 }
 
 /// What came of a frame of the list.
@@ -42,6 +51,10 @@ pub(crate) enum Came {
     Open,
     /// It shuts, with this row chosen or none.
     Shut(Option<usize>),
+    /// This row is to have another name.
+    Rename(usize),
+    /// This row is to go; the list stays.
+    Delete(usize),
 }
 
 /// Tells assistive tools that `key` drops a list, and whether it is `open`.
@@ -83,7 +96,7 @@ impl Menu {
             let text = ui
                 .painter()
                 .layout_no_wrap(r.words.to_owned(), font.clone(), ink);
-            text.size().x
+            text.size().x + if r.own { 2.0 * row } else { 0.0 }
         };
         let wide = rows.iter().map(words).fold(0.0, f32::max) + 2.0 * s.space_3;
         let wide = wide.max(key.rect.width()).min(room.width());
@@ -103,7 +116,7 @@ impl Menu {
             }
             return Came::Shut(None);
         }
-        let chosen = egui::Area::new(key.id.with("list"))
+        let came = egui::Area::new(key.id.with("list"))
             .order(Order::Foreground)
             .fixed_pos(window.min)
             .constrain(false)
@@ -114,14 +127,16 @@ impl Menu {
             })
             .inner;
         self.drawn = true;
-        if chosen.is_some() {
-            ui.memory_mut(|m| m.request_focus(key.id));
-            return Came::Shut(chosen);
+        match came {
+            Came::Shut(_) => ui.memory_mut(|m| m.request_focus(key.id)),
+            // The next row comes up to where this one was.
+            Came::Delete(n) => ui.memory_mut(|m| m.request_focus(key.id.with(("row", n)))),
+            Came::Open | Came::Rename(_) => {}
         }
-        Came::Open
+        came
     }
 
-    /// The rows through `window`: the one chosen, if one was.
+    /// The rows through `window`, and what came of them.
     fn rows(
         &mut self,
         ui: &mut Ui,
@@ -129,7 +144,7 @@ impl Menu {
         (id, rows): (Id, &[Row<'_>]),
         tokens: &Tokens,
         asks: &mut Asks,
-    ) -> Option<usize> {
+    ) -> Came {
         let (c, s) = (&tokens.colours, &tokens.sizes);
         let row = s.touch_min;
         ui.painter()
@@ -145,20 +160,40 @@ impl Menu {
         }
         let scrolled = (self.roll).roll(ui, window, (rows.len() as f32 * row, 1.0), asks);
         let font = FontId::monospace(tokens.styles.ui_13.size);
-        let mut chosen = None;
+        let mut came = Came::Open;
         for (n, line) in rows.iter().enumerate() {
             let top = window.top() + n as f32 * row - scrolled;
             let rect = Rect::from_min_size(pos2(window.left(), top), vec2(window.width(), row));
+            if self.asks == Some(n) {
+                if let Some(sure) = question(ui, rect, (id, n, line.words), tokens) {
+                    self.asks = None;
+                    came = if sure { Came::Delete(n) } else { came };
+                }
+                continue;
+            }
             // A row out of sight is still one the keyboard can reach.
             let r = ui.interact(rect, id.with(("row", n)), Sense::click());
             r.widget_info(|| WidgetInfo::selected(Role::ListBoxOption, true, line.on, line.words));
-            if r.gained_focus() && !window.contains_rect(rect) {
+            if r.clicked() {
+                came = Came::Shut(Some(n));
+            }
+            let mut focused = r.gained_focus();
+            let mut words = rect.shrink2(vec2(s.space_3, 0.0));
+            let keys = line.own.then(|| {
+                let (rename, delete) = own(ui, rect, (id, n, line.words));
+                if rename.clicked() {
+                    came = Came::Rename(n);
+                } else if delete.clicked() {
+                    self.asks = Some(n);
+                }
+                focused |= rename.gained_focus() || delete.gained_focus();
+                words.max.x = rename.rect.left();
+                (rename, delete)
+            });
+            if focused && !window.contains_rect(rect) {
                 let last = (n + 1) as f32 * row - window.height();
                 self.roll.to((n as f32 * row).min(scrolled.max(last)));
                 ui.ctx().request_repaint();
-            }
-            if r.clicked() {
-                chosen = Some(n);
             }
             if !window.intersects(rect) {
                 continue;
@@ -172,17 +207,107 @@ impl Menu {
                 painter.hline(rect.x_range(), rect.top(), edge);
             }
             if line.on {
-                let mark = rect.with_max_x(rect.left() + MARK);
+                let mark = rect.with_max_x(rect.left() + MARK * row);
                 painter.rect_filled(mark, 0.0, colour(c.led));
             }
-            let at = pos2(rect.left() + s.space_3, rect.center().y);
             let ink = colour(c.screen_ink);
-            painter.text(at, Align2::LEFT_CENTER, line.words, font.clone(), ink);
+            let seen = painter.with_clip_rect(words.intersect(ui.clip_rect()));
+            let at = words.left_center();
+            seen.text(at, Align2::LEFT_CENTER, line.words, font.clone(), ink);
             ring(ui, &r, tokens);
+            if let Some((rename, delete)) = keys {
+                pencil(ui, &rename, tokens);
+                cross(ui, &delete, tokens);
+            }
         }
         self.roll.settle(ui);
-        chosen
+        came
     }
+}
+
+/// The keys at the end of the `n`th row, in `rect`, that rename and delete
+/// what it `words`.
+fn own(ui: &Ui, rect: Rect, (id, n, words): (Id, usize, &str)) -> (Response, Response) {
+    let key = |back: f32, id: Id, text: Text| {
+        let at = pos2(rect.right() - back * rect.height(), rect.top());
+        let size = vec2(rect.height(), rect.height());
+        let r = ui.interact(Rect::from_min_size(at, size), id, Sense::click());
+        let label = text.with(words);
+        r.widget_info(|| WidgetInfo::labeled(Role::Button, true, &label));
+        r
+    };
+    (
+        key(2.0, id.with(("rename", n)), Text::RenameNamed),
+        key(1.0, id.with(("delete", n)), Text::DeleteNamed),
+    )
+}
+
+/// The `n`th row, in `rect`, while it asks whether to delete what it
+/// `words`: Delete and Cancel, a half each. Whether it is sure, once it is
+/// answered. The keyboard and the finger stand on the key that asked, and
+/// Cancel takes its place.
+fn question(
+    ui: &Ui,
+    rect: Rect,
+    (of, n, words): (Id, usize, &str),
+    tokens: &Tokens,
+) -> Option<bool> {
+    let c = &tokens.colours;
+    let (left, right) = rect.split_left_right_at_fraction(0.5);
+    let sure = Text::ConfirmDeleting.with(words);
+    let mut answer = None;
+    for (rect, id, (text, label), face, yes) in [
+        (left, "sure", (Text::DeleteKey, &*sure), c.red, true),
+        (
+            right,
+            "delete",
+            (Text::Cancel, Text::Cancel.name()),
+            c.screen,
+            false,
+        ),
+    ] {
+        let r = ui.interact(rect, of.with((id, n)), Sense::click());
+        r.widget_info(|| WidgetInfo::labeled(Role::Button, true, label));
+        let font = FontId::monospace(tokens.styles.ui_13.size);
+        let (painter, ink) = (ui.painter(), colour(c.screen_ink));
+        painter.rect_filled(rect, 0.0, colour(face));
+        painter.text(rect.center(), Align2::CENTER_CENTER, text.name(), font, ink);
+        ring(ui, &r, tokens);
+        if r.clicked() {
+            answer = Some(yes);
+        }
+    }
+    answer
+}
+
+/// A pencil on the key `r`.
+fn pencil(ui: &Ui, r: &Response, tokens: &Tokens) {
+    let sign = SIGN * r.rect.height();
+    let line = Stroke::new(LINE * sign, colour(tokens.colours.screen_ink));
+    let at = |along: f32, across: f32| {
+        let (along, across) = (along * sign, across * sign);
+        r.rect.center() + vec2(along + across, across - along)
+    };
+    let (top, foot) = (
+        [at(0.9, -0.3), at(0.9, 0.3)],
+        [at(-0.5, -0.3), at(-0.5, 0.3)],
+    );
+    let around = vec![at(-1.0, 0.0), foot[0], top[0], top[1], foot[1]];
+    let painter = ui.painter();
+    painter.add(Shape::closed_line(around, line));
+    painter.line_segment(foot, line);
+    ring(ui, r, tokens);
+}
+
+/// A cross on the key `r`.
+fn cross(ui: &Ui, r: &Response, tokens: &Tokens) {
+    let sign = SIGN * r.rect.height();
+    let line = Stroke::new(LINE * sign, colour(tokens.colours.screen_ink));
+    let at = r.rect.center();
+    for arm in [vec2(1.0, 1.0), vec2(1.0, -1.0)].map(|arm| arm * 0.8 * sign) {
+        ui.painter().line_segment([at - arm, at + arm], line);
+    }
+    ring(ui, r, tokens);
 }
 
 #[cfg(test)]
@@ -201,8 +326,12 @@ mod tests {
             let key = Rect::from_min_size(pos2(left, 10.0), vec2(40.0, 32.0));
             let key = ui.interact(key, Id::unique("key"), Sense::click());
             let room = Rect::from_min_size(egui::Pos2::ZERO, vec2(300.0, 400.0));
-            let (on, apart) = (false, false);
-            let rows = [Row { words, on, apart }];
+            let rows = [Row {
+                words,
+                on: false,
+                apart: false,
+                own: false,
+            }];
             let list = (Text::PresetList, &rows[..]);
             Menu::default().show(ui, (&key, room), list, &tokens, &mut asks);
         });

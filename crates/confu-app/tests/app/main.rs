@@ -812,6 +812,7 @@ mod piano;
 mod picture;
 mod pinned;
 mod play_through;
+mod presets;
 mod rack;
 mod reach;
 mod recording;

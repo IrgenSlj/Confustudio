@@ -18,6 +18,7 @@ use egui::{Align2, FontId, Id, Key, Rect, Sense, Stroke, TextEdit, Ui, WidgetInf
 use crate::action::Action;
 use crate::action::{Ask, Press, Sheet};
 use crate::asks::Asks;
+use crate::chooser;
 use crate::clear::Target;
 use crate::colour::Picker;
 use crate::node::node;
@@ -27,7 +28,7 @@ use crate::room::INSIDE;
 /// The gap between two keys of a row, in a row [`INSIDE`] wide.
 const GAP: f32 = 8.0;
 /// The heading's height, in rows, and the rows of keys under it.
-const HEAD: f32 = 0.65;
+pub(crate) const HEAD: f32 = 0.65;
 const ROWS: f32 = 5.0;
 
 /// What the actions are for.
@@ -130,14 +131,7 @@ impl Actions {
             let top = under.top() + (HEAD + n) * tall;
             Rect::from_min_size(pos2(under.left(), top), vec2(under.width(), tall))
         };
-        let gap = GAP * u;
-        let halves = |n: f32| {
-            let (left, right) = row(n).split_left_right_at_fraction(0.5);
-            (
-                left.with_max_x(left.right() - gap / 2.0),
-                right.with_min_x(right.left() + gap / 2.0),
-            )
-        };
+        let halves = |n: f32| halves(row(n));
 
         let (left, right) = halves(0.0);
         self.name(ui, left, track, tokens, asks);
@@ -166,27 +160,7 @@ impl Actions {
             asks.actions.extend(of.reset.map(Action::Load));
         }
 
-        let (left, right) = halves(3.0);
-        for (rect, id, text, on, ask) in [
-            (
-                left,
-                "export presets",
-                Text::ExportPresets,
-                of.presets,
-                Ask::SavePresets,
-            ),
-            (
-                right,
-                "import presets",
-                Text::ImportPresets,
-                true,
-                Ask::LoadPresets,
-            ),
-        ] {
-            if key(ui, rect, (id, text.name()), (on, false), tokens).clicked() {
-                asks.actions.push(Action::Page(ask));
-            }
-        }
+        chooser::share(ui, row(3.0), of.presets, tokens, asks);
 
         let place = (row(4.0), pressed == Some(Press::Delete));
         self.delete(ui, place, (project, track), tokens, asks);
@@ -260,6 +234,16 @@ impl Actions {
     }
 }
 
+/// The places of two keys that share `row`.
+pub(crate) fn halves(row: Rect) -> (Rect, Rect) {
+    let gap = GAP * row.width() / INSIDE;
+    let (left, right) = row.split_left_right_at_fraction(0.5);
+    (
+        left.with_max_x(left.right() - gap / 2.0),
+        right.with_min_x(right.left() + gap / 2.0),
+    )
+}
+
 /// Puts the text field `edit` in `rect` less its margins, as high as the
 /// keys beside it.
 pub fn field(ui: &mut Ui, rect: Rect, edit: TextEdit<'_>, tokens: &Tokens) -> egui::Response {
@@ -271,6 +255,16 @@ pub fn field(ui: &mut Ui, rect: Rect, edit: TextEdit<'_>, tokens: &Tokens) -> eg
     .inner
 }
 
+/// Puts the keyboard in the text field `id` with all its `words` picked, so
+/// that typing replaces them.
+pub fn pick(ui: &Ui, id: Id, words: &str) {
+    let mut state = TextEditState::load(ui.ctx(), id).unwrap_or_default();
+    let all = CCursorRange::select_all_str(words);
+    state.cursor.set_char_range(Some(all));
+    state.store(ui.ctx(), id);
+    ui.memory_mut(|m| m.request_focus(id));
+}
+
 /// A field for the name of a track or a group: the name being typed, and
 /// what it names.
 #[derive(Default)]
@@ -280,12 +274,8 @@ impl Field {
     /// Puts the keyboard in the field `id` with the whole `name` picked, so
     /// that typing replaces it.
     fn take(&mut self, ui: &Ui, id: Id, (of, name): (BlockId, &str)) {
-        let mut state = TextEditState::load(ui.ctx(), id).unwrap_or_default();
-        let all = CCursorRange::select_all_str(name);
-        state.cursor.set_char_range(Some(all));
-        state.store(ui.ctx(), id);
+        pick(ui, id, name);
         self.0 = Some((of, name.to_owned()));
-        ui.memory_mut(|m| m.request_focus(id));
     }
 
     /// The field `id`, read as `label`, for up to `limit` letters of the

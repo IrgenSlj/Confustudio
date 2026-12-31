@@ -522,15 +522,17 @@ for another studio.
 
 Every instrument and pedal has a sound menu. Tap the name for the list of
 presets, or to save your own; drag up or down on the name to roll through
-them, and the one you let go at loads. How the knobs look is yours too: Swap knobs, under Settings.
+them, and the one you let go at loads. The pencil beside one of your own gives
+it another name, and the cross deletes it once you confirm. How the knobs look is yours too: Swap knobs, under Settings.
 
 <!-- more -->
 
 **Reset sound**, among the track's actions at the instrument panel's foot,
 takes the knobs on show back to where they started; on a kit that is the one
 drum. Loading a preset is a single undo step. Presets are a library of yours,
-not part of a song. **Export presets**, at the same place, saves them all to
-one file to keep or share, and **Import presets** adds those of such a file.
+not part of a song. **Export presets**, at the same place and at the foot of
+the effects window, saves them all to one file to keep or share, and **Import
+presets** adds those of such a file.
 Where one has the name of another sound you have, you choose each time: take
 the one in the file, keep both, or keep yours.
 

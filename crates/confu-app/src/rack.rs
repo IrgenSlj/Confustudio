@@ -2,8 +2,9 @@
 //! hand, in the order the sound goes through them, one under the other,
 //! each under its stripe ([`crate::stripe`]).
 //! The keys along its top turn it from the track to its group, a return
-//! or the master. The Add effect key and its picker follow the last. A return holds one
-//! pedal, which is swapped, never removed: it goes when the return does.
+//! or the master. The Add effect key and its picker follow the last. A return
+//! holds one pedal, which is swapped, never removed: it goes when the return
+//! does. At the foot the player's presets go out as a file and come in.
 
 use confu_session::{Select, Session};
 use confu_song::blend::PEDALS;
@@ -24,9 +25,10 @@ use crate::actions;
 use crate::asks::{Asks, pressed};
 use crate::board::Board;
 use crate::chains;
-use crate::chooser::Chooser;
+use crate::chooser::{self, Chooser};
 use crate::mode::{Cx, Mode};
 use crate::pedal::{self, Form, Pedals};
+use crate::plain;
 use crate::room::{INSET, INSIDE, Roll};
 use crate::seq::Focus;
 use crate::strip::{self, places};
@@ -187,6 +189,21 @@ impl Effects {
     }
 }
 
+/// The foot of the rack in `foot`, clipped to `clip`: the player's presets as
+/// a file, under their heading.
+fn shares(ui: &mut Ui, (foot, clip): (Rect, Rect), cx: &Cx<'_>, asks: &mut Asks) {
+    let title = Text::PresetList.name();
+    let ui = &mut crate::node::node(ui, foot, "presets", (Role::Group, title));
+    ui.shrink_clip_rect(clip);
+    let row = foot.with_min_y(foot.bottom() - cx.tokens.sizes.touch_min);
+    let head = pos2(foot.left(), (foot.top() + row.top()) / 2.0);
+    let place = (head, foot.right(), foot.width() / INSIDE);
+    let ink = colour(cx.tokens.colours.ink);
+    plain::heading(ui.painter(), title, place, ink);
+    let any = !cx.settings.presets.is_empty();
+    chooser::share(ui, row, any, cx.tokens, asks);
+}
+
 /// Closes the return on `send`, turns to the master and says so.
 pub(crate) fn close(topology: &Topology, send: usize) -> [Action; 3] {
     let close = Command::Topology(TopologyEdit::RemoveReturn(send));
@@ -267,12 +284,17 @@ impl Effects {
             + more
             + last.map_or(0.0, |module| GAP + stripe::TALL + pedal::height(module))
             + 2.0 * PAD;
+        // The foot stands at the panel's while the rest leaves room.
+        let foot = (actions::HEAD + 1.0) * s.touch_min / u;
+        let foot_top = tall.max(rect.height() / u - PAD - foot);
+        let tall = tall + foot + PAD;
         // A track's pedals light in its colour, the others in the LED's.
         let light = match (chain, Focus::of(cx.session)) {
             (Chain::Voice(_), Some(focus)) => crate::seq::light(focus.track, cx.tokens)[1],
             _ => c.led,
         };
-        let mut top = PAD - self.roll.roll(ui, rect, (tall, u), asks);
+        let scrolled = self.roll.roll(ui, rect, (tall, u), asks);
+        let mut top = PAD - scrolled;
         let left = rect.left() + LEFT * u;
         if let Some(words) = bare {
             let ink = colour(c.ink_muted);
@@ -315,6 +337,9 @@ impl Effects {
             let place = (slot(top, module), rect, u);
             self.stand(ui, place, (cx, &limiter, stands), light, asks);
         }
+        let top = rect.top() + (foot_top - scrolled) * u;
+        let foot = Rect::from_min_size(pos2(rect.left(), top), vec2(rect.width(), foot * u));
+        shares(ui, (foot, rect), cx, asks);
     }
 
     /// `block`'s pedal under its stripe in `slot`, `u` points a unit, clipped

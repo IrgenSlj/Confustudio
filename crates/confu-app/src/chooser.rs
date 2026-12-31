@@ -14,7 +14,7 @@ use egui::{
     vec2,
 };
 
-use crate::action::Action;
+use crate::action::{Action, Ask};
 use crate::actions::{self, key};
 use crate::asks::Asks;
 use crate::menu::{self, Came, Menu, Row};
@@ -45,6 +45,28 @@ pub(crate) fn keep(
     Some(Action::Settings(settings))
 }
 
+/// The keys in `row` that save the player's presets, if there are `any`, as
+/// one file and add those of such a file.
+pub(crate) fn share(ui: &Ui, row: Rect, any: bool, tokens: &Tokens, asks: &mut Asks) {
+    let (left, right) = actions::halves(row);
+    for (rect, text, on, ask) in [
+        (left, Text::ExportPresets, any, Ask::SavePresets),
+        (right, Text::ImportPresets, true, Ask::LoadPresets),
+    ] {
+        let words = (ui.scope_id().with(text.name()), text.name(), text.name());
+        if actions::sign(ui, rect, words, (on, false), tokens).clicked() {
+            asks.actions.push(Action::Page(ask));
+        }
+    }
+}
+
+/// Gives `module`'s preset called `name` the name `to`.
+fn rename(of: (&str, &str), to: &str, settings: &Settings) -> Option<Action> {
+    let mut settings = settings.clone();
+    settings.presets = presets::renamed(&settings.presets, of, to)?;
+    Some(Action::Settings(settings))
+}
+
 /// How much of the bar there is room for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Form {
@@ -58,8 +80,12 @@ pub(crate) enum Form {
 enum Busy {
     /// The list is open.
     List(Menu),
-    /// A name is being typed for a new preset.
-    Naming(String),
+    /// A name is being typed.
+    Naming {
+        draft: String,
+        /// The preset it is for, by the name it has; a new one without.
+        of: Option<String>,
+    },
 }
 
 /// The preset bars of a panel, and what they hold between frames.
@@ -79,13 +105,13 @@ impl Chooser {
     pub fn escape(&mut self) -> bool {
         let own = self.busy.is_some();
         self.busy
-            .take_if(|(_, busy)| matches!(busy, Busy::Naming(_)));
+            .take_if(|(_, busy)| matches!(busy, Busy::Naming { .. }));
         own
     }
 
     /// Whether a name is being typed for `block`, which takes more room.
     pub fn names(&self, block: BlockId) -> bool {
-        matches!(&self.busy, Some((of, Busy::Naming(_))) if *of == block)
+        matches!(&self.busy, Some((of, Busy::Naming { .. })) if *of == block)
     }
 
     /// Lets go of a bar that is busy with a block other than `shown`.
@@ -152,7 +178,7 @@ impl Chooser {
         if r.clicked() {
             self.busy = (!open).then(|| (block.id, Busy::List(Menu::default())));
         }
-        chosen = chosen.or(self.list(ui, (&r, room), (block, &sounds), tokens, asks));
+        chosen = chosen.or(self.list(ui, (&r, room), (block, &sounds), (settings, tokens), asks));
         let load = chosen.and_then(|at| sounds.load(at, project, block));
         asks.actions.extend(load.map(Action::Load));
     }
@@ -194,7 +220,7 @@ impl Chooser {
         let label = Text::SavePreset.with(called);
         let words = (Id::unique("save preset"), Text::KeepPreset.name(), &*label);
         if actions::sign(ui, save, words, (true, false), tokens).clicked() {
-            self.begin(ui, block.id);
+            self.begin(ui, block.id, None);
         }
         let screen = Rect::from_min_max(
             pos2(back.right() + GAP * u, row.top()),
@@ -204,13 +230,14 @@ impl Chooser {
     }
 
     /// The list under the name `key`, while it is open: the place of the
-    /// preset chosen. Its last row starts a new one.
+    /// preset chosen. Its last row starts a new one; the player's own can
+    /// have another name or go.
     fn list(
         &mut self,
         ui: &Ui,
         (key, room): (&Response, Rect),
         (block, sounds): (&Block, &Sounds),
-        tokens: &Tokens,
+        (settings, tokens): (&Settings, &Tokens),
         asks: &mut Asks,
     ) -> Option<usize> {
         let Some((of, Busy::List(menu))) = &mut self.busy else {
@@ -219,11 +246,12 @@ impl Chooser {
         if *of != block.id {
             return None;
         }
-        let mut rows: Vec<Row<'_>> = (sounds.names())
-            .map(|(words, on)| Row {
+        let mut rows: Vec<Row<'_>> = (sounds.names().enumerate())
+            .map(|(at, (words, on))| Row {
                 words,
                 on,
                 apart: false,
+                own: sounds.is_own(at),
             })
             .collect();
         let count = rows.len();
@@ -231,26 +259,47 @@ impl Chooser {
             words: Text::SaveAsPreset.name(),
             on: false,
             apart: count > 0,
+            own: false,
         });
         let words = (Text::PresetList, &rows[..]);
-        let Came::Shut(chosen) = menu.show(ui, (key, room), words, tokens, asks) else {
-            return None;
-        };
-        self.busy = None;
-        if chosen == Some(count) {
-            self.begin(ui, block.id);
+        match menu.show(ui, (key, room), words, tokens, asks) {
+            Came::Open => None,
+            Came::Shut(chosen) => {
+                self.busy = None;
+                if chosen == Some(count) {
+                    self.begin(ui, block.id, None);
+                }
+                chosen.filter(|&at| at < count)
+            }
+            Came::Rename(at) => {
+                self.begin(ui, block.id, Some(sounds.called(at)));
+                None
+            }
+            Came::Delete(at) => {
+                let name = sounds.called(at);
+                let mut settings = settings.clone();
+                settings.presets = presets::without(&settings.presets, (block.module, name));
+                asks.actions.extend([
+                    Action::Settings(settings),
+                    Action::Say(Text::DeletedSaid.with(name)),
+                ]);
+                None
+            }
         }
-        chosen.filter(|&at| at < count)
     }
 
-    /// Starts to type a name for a new preset of `block`.
-    fn begin(&mut self, ui: &Ui, block: BlockId) {
-        self.busy = Some((block, Busy::Naming(String::new())));
-        ui.memory_mut(|m| m.request_focus(Id::unique("preset name")));
+    /// Starts to type a name for a new preset of `block`, or another for the
+    /// one called `of`.
+    fn begin(&mut self, ui: &Ui, block: BlockId, of: Option<&str>) {
+        let draft = of.unwrap_or_default().to_owned();
+        actions::pick(ui, Id::unique("preset name"), &draft);
+        let of = of.map(str::to_owned);
+        self.busy = Some((block, Busy::Naming { draft, of }));
     }
 
     /// The name field and its Save and Cancel: Enter or Save keeps the
-    /// sound under the name, replacing a preset of the same name.
+    /// sound under the name, replacing a preset of the same name, or gives
+    /// the preset in hand its new one.
     fn name(
         &mut self,
         ui: &mut Ui,
@@ -259,7 +308,7 @@ impl Chooser {
         (settings, tokens): (&Settings, &Tokens),
         asks: &mut Asks,
     ) {
-        let Some((_, Busy::Naming(draft))) = &mut self.busy else {
+        let Some((_, Busy::Naming { draft, of })) = &mut self.busy else {
             return;
         };
         let c = &tokens.colours;
@@ -276,7 +325,10 @@ impl Chooser {
             .text_color(colour(c.ink))
             .align(Align2::LEFT_CENTER);
         let r = crate::actions::field(ui, field, edit, tokens);
-        let label = Text::PresetName.with(track);
+        let label = match of {
+            Some(name) => Text::NewNameFor.with(&*name),
+            None => Text::PresetName.with(track),
+        };
         ui.ctx()
             .accesskit_node_builder(r.id, |node| node.set_label(label.as_str()));
         let entered = r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
@@ -299,7 +351,10 @@ impl Chooser {
         if cancelled {
             self.busy = None;
         } else if entered || saved {
-            asks.actions.extend(keep((project, block), draft, settings));
+            asks.actions.extend(match of {
+                Some(name) => rename((block.module, name), draft, settings),
+                None => keep((project, block), draft, settings),
+            });
             self.busy = None;
         }
     }
