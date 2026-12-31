@@ -137,9 +137,11 @@ mod moves;
 mod perform;
 mod saving;
 mod scene;
+mod sheets;
 mod sound;
 mod studio;
 mod touch;
+mod views;
 
 pub(crate) use sound::tempo;
 

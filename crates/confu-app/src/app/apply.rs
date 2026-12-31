@@ -270,286 +270,87 @@ impl App {
     /// changed.
     fn device(&mut self, action: Action, now_ms: f64) -> bool {
         match action {
-            Action::Say(said) => {
-                self.speaker.say(&said, now_ms);
-                true
-            }
-            Action::Turn { id, command } => self.turn(id, command, now_ms),
-            Action::Back => self.hands.back(),
-            Action::TapTempo => self.tap_tempo(now_ms, now_ms),
-            Action::GoOnInLight => {
-                self.go_on_in_light(now_ms);
-                true
-            }
-            Action::Transport(input) => {
-                // Play ends the engine's break as closing its sheet does.
-                if self.sheet == Some(Sheet::Break) {
-                    self.wake_engine();
-                }
-                self.session.set_tape(self.tape_stop());
-                (self.session).set_count_in(self.settings.metronome.count_in);
-                let effects = self.session.transport_step(input);
-                self.follow_transport(&effects);
-                let playhead = self.playhead(now_ms);
-                self.link.effects(&effects, playhead, &mut self.out);
-                if effects.contains(&Effect::Silence) {
-                    self.speaker.say(Text::SoundOff.name(), now_ms);
-                }
-                !effects.is_empty()
-            }
-            Action::Home => self.home(now_ms),
-            Action::Dismiss => {
-                self.notes.dismiss();
-                true
-            }
-            Action::Full => {
-                self.full = true;
-                false
-            }
-            Action::Look => {
-                let next = if self.tokens().theme == STAGE {
-                    STUDIO
-                } else {
-                    STAGE
-                };
-                self.switched = Some(next);
-                self.theme(next)
-            }
-            Action::Pan(by) => {
-                let mut stage = self.stage;
-                stage.pan_by(by, self.window);
-                self.view(stage)
-            }
-            Action::Zoom(by) => {
-                let mut stage = self.stage;
-                self.zoom_bench(&mut stage, by, (self.window / 2.0).to_pos2());
-                self.view(stage)
-            }
-            Action::Fit => self.view(self.stage.refit()),
-            Action::SwitchBench(shows) => self.switch_bench(shows),
+            // Those that always change something.
+            Action::Say(said) => self.speaker.say(&said, now_ms),
+            Action::GoOnInLight => self.go_on_in_light(now_ms),
+            Action::Dismiss => self.notes.dismiss(),
             Action::LoadTake(player, ask) => {
                 self.asked = Some(player);
                 self.ask_page(ask, now_ms);
-                true
             }
-            Action::AutoCue(player, how) => {
-                self.views.faces.pick_auto(player, how);
-                true
+            Action::AutoCue(player, how) => self.views.faces.pick_auto(player, how),
+            Action::DropCue(player, cue) => self.views.faces.drop_cue(player, cue),
+            Action::Page(ask) => self.ask_page(ask, now_ms),
+            Action::Pick => self.pick_instrument(),
+            Action::Shift => self.views.mixer.turn(),
+            Action::MuteScenes => self.mute_scenes(now_ms),
+            Action::TrackPadMode => self.strip.toggle_play(),
+            Action::Throw(mix, throw) => self.pick_throw(mix, throw),
+            Action::Preset(answer) => self.answer(answer),
+            Action::FindSound(sampler) => self.find_sound(sampler, now_ms),
+            Action::Bind(command, combo) => self.bind(command, combo, now_ms),
+            // Those that tell whether they did.
+            Action::Turn { id, command } => return self.turn(id, command, now_ms),
+            Action::Back => return self.hands.back(),
+            Action::TapTempo => return self.tap_tempo(now_ms, now_ms),
+            Action::Transport(input) => return self.roll(input, now_ms),
+            Action::Home => return self.home(now_ms),
+            Action::Full => {
+                self.full = true;
+                return false;
             }
-            Action::DropCue(player, cue) => {
-                self.views.faces.drop_cue(player, cue);
-                true
+            Action::Look => return self.switch_look(),
+            Action::Pan(by) => return self.pan(by),
+            Action::Zoom(by) => return self.zoom(by),
+            Action::Fit => return self.view(self.stage.refit()),
+            Action::SwitchBench(shows) => return self.switch_bench(shows),
+            Action::Set(change) => return self.change_set(change),
+            Action::Area(area) => return self.show_area(area),
+            Action::Bank(bank) => {
+                return core::mem::replace(&mut self.views.wheel.bank, bank) != bank;
             }
-            Action::Page(ask) => {
-                self.ask_page(ask, now_ms);
-                true
-            }
-            Action::Set(change) => self.change_set(change),
-            Action::Area(area) => {
-                // A view picked shuts what lies over it.
-                let shut = (self.drawer_layout() || self.on_pads()) && self.views.panels.any();
-                if shut {
-                    self.views.panels = Panels::default();
-                }
-                let unasked = self.views.mixer.unask();
-                core::mem::replace(&mut self.views.area, area) != area || shut || unasked
-            }
-            Action::Bank(bank) => core::mem::replace(&mut self.views.wheel.bank, bank) != bank,
-            Action::Panels(open) => self.open(open),
-            Action::Pick => {
-                if self.on_pads() {
-                    self.views.bay.pick();
-                } else {
-                    self.views.instrument.pick();
-                }
-                let open = Panels {
-                    instrument: true,
-                    ..self.views.panels
-                };
-                self.open(open);
-                true
-            }
-            Action::Return(send) => self.open_return(send, now_ms),
-            Action::Master => self.take_master(now_ms),
-            Action::MixKey(key) => self.mix_key(key, now_ms),
-            Action::Fold(strip) => self.fold(strip, now_ms),
-            Action::Unpick => self.strip.unpick(),
-            Action::Delete(step) => self.delete(step, now_ms),
+            Action::Panels(open) => return self.open(open),
+            Action::Return(send) => return self.open_return(send, now_ms),
+            Action::Master => return self.take_master(now_ms),
+            Action::MixKey(key) => return self.mix_key(key, now_ms),
+            Action::Fold(strip) => return self.fold(strip, now_ms),
+            Action::Unpick => return self.strip.unpick(),
+            Action::Delete(step) => return self.delete(step, now_ms),
             Action::Remove { target, recordings } => {
-                self.sheet = None;
-                self.remove(target, recordings, now_ms)
+                return self.remove(target, recordings, now_ms);
             }
-            Action::Shift => {
-                self.views.mixer.turn();
-                true
-            }
-            Action::Press(press) => {
-                let Some(track) = self.session.selection().track() else {
-                    return false;
-                };
-                let shown = self.views.panels.instrument;
-                if self.on_pads() {
-                    self.views.bay.press(track, press);
-                } else {
-                    self.views.instrument.press(track, press, shown);
-                }
-                self.open(Panels {
-                    instrument: true,
-                    ..self.views.panels
-                });
-                true
-            }
-            Action::Cursor(by) => {
-                let Some(focus) = Focus::of(&self.session) else {
-                    return false;
-                };
-                let (length, pages) = (focus.length(), focus.pages);
-                let to = match self.cursor() {
-                    Some(step) => (step as isize + by).rem_euclid(length as isize) as usize,
-                    None => pages.steps(self.session.selection().bar()).start,
-                };
-                self.views.seq.pinned = true;
-                let page = pages.page(to);
-                self.session.select(Select::Bar(page));
-                let pad = to - pages.steps(page).start;
-                (self.ctx).memory_mut(|m| m.request_focus(seq::id(pad)));
-                true
-            }
-            Action::Cue(cue) => self.session.cue_to(cue),
-            Action::Select(change) => {
-                self.views.effects.leave();
-                self.views.seq.pinned |= matches!(change, Select::Bar(_));
-                // On the device the pattern chosen is the one that
-                // plays; the engine starts it at loop end.
-                let cue = self.session.cue();
-                let cued = match change {
-                    Select::Pattern(pattern) => self.session.cue_to(Cue { pattern, ..cue }),
-                    _ => false,
-                };
-                self.session.select(change) | cued
-            }
+            Action::Press(press) => return self.press_action(press),
+            Action::Cursor(by) => return self.move_cursor(by),
+            Action::Cue(cue) => return self.session.cue_to(cue),
+            Action::Select(change) => return self.select(change),
             Action::Length {
                 length,
                 every,
                 turn,
-            } => self.length(length, every, turn, now_ms),
-            Action::Copy => self.copy_scene(now_ms) || self.copy(now_ms),
-            Action::MuteScenes => {
-                let said = self.views.perform.mute_scenes();
-                self.speaker.say(said, now_ms);
-                true
-            }
-            Action::Function(function) => self.function(function, now_ms),
-            Action::Tap(key) => self.views.seq.keys && self.strike(None, key, now_ms),
+            } => return self.length(length, every, turn, now_ms),
+            Action::Copy => return self.copy_scene(now_ms) || self.copy(now_ms),
+            Action::Function(function) => return self.function(function, now_ms),
+            Action::Tap(key) => return self.views.seq.keys && self.strike(None, key, now_ms),
             Action::Strike { finger, key, at } => {
-                self.strike(Some((finger, [at.x, at.y])), key, now_ms)
+                return self.strike(Some((finger, [at.x, at.y])), key, now_ms);
             }
             Action::Key { finger, notes } => {
                 let finger = finger.map(|(hold, at)| (hold, [at.x, at.y]));
-                self.strike_roll(finger, &notes, now_ms)
+                return self.strike_roll(finger, &notes, now_ms);
             }
-            Action::TapCut => self.tap_cut(now_ms),
-            Action::TapsDone => self.taps_done(now_ms),
-            Action::Lift(finger) => {
-                let mut live = Vec::new();
-                (self.sounding).lift(finger, self.modes.hold, &mut live);
-                self.out.notes(&live);
-                !live.is_empty()
-            }
-            Action::Audition => self.audition(now_ms),
-            Action::TrackPadMode => {
-                self.strip.toggle_play();
-                true
-            }
-            Action::TapTrack(track, finger) => self.play_track(track, 0, finger, now_ms),
-            Action::Sheet(open) => {
-                if self.sheet == Some(Sheet::Break) {
-                    self.wake_engine();
-                }
-                let was = core::mem::replace(&mut self.sheet, open);
-                let changed = was != open;
-                if changed && was == Some(Sheet::Presets) {
-                    self.arrived();
-                }
-                if changed && open == Some(Sheet::Stats) {
-                    self.stats.restart();
-                }
-                if changed && open == Some(Sheet::Settings(Page::Audio)) {
-                    self.ask_page(Ask::Outputs(false), now_ms);
-                }
-                let knobs = |sheet| matches!(sheet, Some(Sheet::Knobs(..)));
-                if knobs(open) && !knobs(was) {
-                    self.ask_page(Ask::Caps, now_ms);
-                }
-                changed
-            }
-            Action::FindSound(sampler) => {
-                if self.library.as_ref().is_none_or(Vec::is_empty) {
-                    self.ask_page(Ask::Sound(sampler), now_ms);
-                } else {
-                    self.sheet = Some(Sheet::Sounds(sampler));
-                }
-                true
-            }
-            Action::Throw(mix, throw) => {
-                self.views.perform.pick(mix, throw);
-                self.sheet = None;
-                true
-            }
-            Action::Settings(settings) => self.set(settings),
-            Action::Preset(answer) => {
-                self.answer(answer);
-                true
-            }
-            Action::Preview => {
-                let transport = self.session.transport();
-                if transport.armed() || transport.recording() {
-                    return false;
-                }
-                self.sheet = None;
-                self.saver.show(now_ms, true);
-                true
-            }
-            Action::Wake { track, at } => {
-                if !self.saver.wake(at, now_ms) {
-                    return false;
-                }
-                let name = (self.session.project().tracks().iter())
-                    .find(|t| Some(t.seq) == track)
-                    .map(|t| t.name.to_uppercase());
-                match track.zip(name) {
-                    Some((seq, name)) => {
-                        self.session.select(Select::Track(seq));
-                        self.speaker
-                            .say(&Text::UpFront.with(name).to_uppercase(), now_ms);
-                    }
-                    // Woken from the keyboard, or beside the Band, the keys
-                    // go on from the wheel.
-                    None => self.views.wheel.focus = true,
-                }
-                true
-            }
-            Action::Bind(command, combo) => {
-                let mut settings = self.settings.clone();
-                let said = match settings.keys.bind(command, combo) {
-                    Err(combo) => Text::KeyKept.with(combo.label()),
-                    Ok(taken) => {
-                        let set = format!("{}: {}", command.name(), combo.label());
-                        match taken {
-                            Some(from) => format!("{set}, {}", Text::KeyTaken.with(from.name())),
-                            None => set,
-                        }
-                    }
-                };
-                self.speaker.say(&said, now_ms);
-                self.sheet = Some(Sheet::Settings(Page::KEYBOARD));
-                self.set(settings);
-                true
-            }
-            Action::Slide(by) => self.slide(by),
-            Action::ClearClips => self.views.mixer.meters.clear(),
-            Action::Mute { tracks, now } => self.mute(&tracks, false, now, now_ms),
-            Action::Solo { tracks, now } => self.mute(&tracks, true, now, now_ms),
+            Action::TapCut => return self.tap_cut(now_ms),
+            Action::TapsDone => return self.taps_done(now_ms),
+            Action::Lift(finger) => return self.lift(finger),
+            Action::Audition => return self.audition(now_ms),
+            Action::TapTrack(track, finger) => return self.play_track(track, 0, finger, now_ms),
+            Action::Sheet(open) => return self.open_sheet(open, now_ms),
+            Action::Settings(settings) => return self.set(settings),
+            Action::Preview => return self.preview(now_ms),
+            Action::Wake { track, at } => return self.wake(track, at, now_ms),
+            Action::Slide(by) => return self.slide(by),
+            Action::ClearClips => return self.views.mixer.meters.clear(),
+            Action::Mute { tracks, now } => return self.mute(&tracks, false, now, now_ms),
+            Action::Solo { tracks, now } => return self.mute(&tracks, true, now, now_ms),
             Action::Edit(_)
             | Action::Load(_)
             | Action::FitSound(..)
@@ -564,6 +365,7 @@ impl App {
             | Action::Clear
             | Action::Assign(_) => unreachable!("applied by the session"),
         }
+        true
     }
 
     /// The gesture of the stroke `key`, or a new one for it.
@@ -801,6 +603,7 @@ impl App {
     /// Takes `target` away, with the `recordings` only it plays or without,
     /// or resets the mix, in one undo step.
     fn remove(&mut self, target: Target, recordings: bool, now_ms: f64) -> bool {
+        self.sheet = None;
         let project = self.session.project();
         let mutes = self.session.mutes();
         let live = (project.tracks().iter()).any(|t| mutes.silenced(t.seq));

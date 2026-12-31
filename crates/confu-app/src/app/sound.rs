@@ -203,6 +203,14 @@ impl App {
         })
     }
 
+    /// Ends what `finger` sounds.
+    pub(super) fn lift(&mut self, finger: u64) -> bool {
+        let mut live = Vec::new();
+        (self.sounding).lift(finger, self.modes.hold, &mut live);
+        self.out.notes(&live);
+        !live.is_empty()
+    }
+
     /// Plays the focused track for a tap's length. Returns whether it
     /// played.
     pub(super) fn audition(&mut self, now_ms: f64) -> bool {

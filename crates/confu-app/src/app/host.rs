@@ -66,6 +66,23 @@ impl App {
         self.ctx.request_repaint();
     }
 
+    /// A transport key: Play ends the engine's break as closing its sheet does.
+    pub(super) fn roll(&mut self, input: Input, now_ms: f64) -> bool {
+        if self.sheet == Some(Sheet::Break) {
+            self.wake_engine();
+        }
+        self.session.set_tape(self.tape_stop());
+        (self.session).set_count_in(self.settings.metronome.count_in);
+        let effects = self.session.transport_step(input);
+        self.follow_transport(&effects);
+        let playhead = self.playhead(now_ms);
+        self.link.effects(&effects, playhead, &mut self.out);
+        if effects.contains(&Effect::Silence) {
+            self.speaker.say(Text::SoundOff.name(), now_ms);
+        }
+        !effects.is_empty()
+    }
+
     /// The engine stopped under too much load (B10): the transport pauses
     /// where it is, so nothing recorded is lost, and a sheet says so.
     fn take_a_break(&mut self, now_ms: f64) {
