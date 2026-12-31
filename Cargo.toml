@@ -41,10 +41,11 @@ unexpected_cfgs = { level = "warn", check-cfg = ["cfg(loom)"] }
 [workspace.lints.clippy]
 undocumented_unsafe_blocks = "warn"
 
-# Dev and test builds keep line tables only: backtraces still name file and
-# line, and builds are smaller and faster than with full debug info.
+# Dev and test builds carry no debug info: with line tables a Mac keeps every
+# object file beside the program. A panic still names its file and line; for a
+# whole backtrace, run with CARGO_PROFILE_DEV_DEBUG=line-tables-only.
 [profile.dev]
-debug = "line-tables-only"
+debug = false
 
 [profile.release]
 opt-level = 3
