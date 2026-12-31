@@ -547,6 +547,38 @@ fn groups_move_past_neighbours_and_grow_or_shrink_at_their_right_edge() {
     assert_eq!(project, original);
 }
 
+/// A track can leave its group's side by `MoveTrack`. A group then moves past
+/// the part it meets, never past the one that lies elsewhere.
+#[test]
+fn a_group_moves_past_the_near_part_of_a_group_that_was_split() {
+    let mut project = Project::legacy_factory();
+    let tracks = |project: &Project| project.tracks().iter().map(|t| t.seq).collect::<Vec<_>>();
+    let group = |tracks: &[BlockId], strip| TopologyEdit::GroupTracks {
+        tracks: tracks.to_vec(),
+        strip,
+        name: "Group".into(),
+    };
+    let (kick, rest) = Slot::DRUM_SEQS.split_first().unwrap();
+    let pair = [Slot::BASS_SEQ, Slot::LEAD_SEQ];
+    edit(&mut project, group(&Slot::DRUM_SEQS, 20));
+    edit(&mut project, group(&pair, 16));
+    let last = project.tracks().len() - 1;
+    for track in rest {
+        let (track, index) = (*track, last);
+        edit(&mut project, TopologyEdit::MoveTrack { track, index });
+    }
+    let split = [&[*kick][..], &pair, rest].concat();
+    assert_eq!(tracks(&project), split);
+
+    let mv = |step| TopologyEdit::MoveGroup { group: 16, step };
+    let undo = edit(&mut project, mv(1));
+    assert_eq!(tracks(&project), [&[*kick][..], rest, &pair].concat());
+    undo.apply(&mut project).unwrap();
+    assert_eq!(tracks(&project), split);
+    edit(&mut project, mv(-1));
+    assert_eq!(tracks(&project), [&pair[..], &[*kick], rest].concat());
+}
+
 #[test]
 fn any_pedal_opens_a_return_and_closing_it_forgets_its_sends_exactly() {
     let mut project = Project::factory();
