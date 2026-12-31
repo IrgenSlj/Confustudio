@@ -70,12 +70,13 @@ pub enum Shape {
     Tall,
     /// A slider over a knob.
     Short,
-    /// A knob at the column's top.
-    KnobTop,
-    /// A knob in its middle.
-    KnobMiddle,
-    /// A knob at its foot.
+    /// A knob at the column's foot.
     KnobFoot,
+    /// Three knobs as large as two columns hold: at the top and the foot of
+    /// the first, and between them on the far side of the second.
+    High,
+    Mid,
+    Low,
 }
 
 /// A page of sliders on the wheel.
@@ -95,9 +96,9 @@ impl Bank {
     /// The column its `i`th slider stands in, and how.
     pub fn place(&self, i: usize) -> (usize, Shape) {
         match (self.name, self.sliders.len(), i) {
-            (Text::BankEqGain, SETTINGS, 0) => (0, Shape::KnobFoot),
-            (Text::BankEqGain, SETTINGS, 1) => (1, Shape::KnobMiddle),
-            (Text::BankEqGain, SETTINGS, 2) => (0, Shape::KnobTop),
+            (Text::BankEqGain, SETTINGS, 0) => (0, Shape::Low),
+            (Text::BankEqGain, SETTINGS, 1) => (1, Shape::Mid),
+            (Text::BankEqGain, SETTINGS, 2) => (0, Shape::High),
             (Text::BankEqGain, SETTINGS, _) => (2, Shape::Tall),
             // The bell's width goes under its frequency.
             (Text::BankEqShape, SETTINGS, 1) => (1, Shape::Short),

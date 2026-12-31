@@ -40,17 +40,20 @@ const TRACKING: f32 = 0.04;
 /// Round a pill's name, and how tall it is.
 const PILL_SIDE: f32 = 7.0;
 const PILL_TALL: f32 = 20.0;
-/// A knob's well, as wide as a slider's, its ring of segments and the gap
-/// between two, in turns of a circle from its lower left, clockwise.
-pub(super) const KNOB: f32 = super::COLUMN;
-const RING: [f32; 2] = [21.5, 33.0];
+/// A knob's cap and its ring of segments, as parts of its half width; the
+/// gap between two segments, in turns of a circle from its lower left,
+/// clockwise.
+const CAP: f32 = 0.5;
+const RING: [f32; 2] = [0.58, 0.9];
 const SEGMENTS: usize = 12;
 const SWEEP: f32 = 0.75;
 const FROM: f32 = 0.375;
 const BETWEEN: f32 = 0.012;
-/// A knob's pointer: from and to its middle, and its width.
-const POINTER: [f32; 2] = [3.0, 18.0];
-const POINTER_WIDE: f32 = 5.0;
+/// A knob's pointer: from and to its middle, and its width, as parts too;
+/// how much of the knob's colour its well takes on.
+const POINTER: [f32; 2] = [0.12, 0.42];
+const POINTER_WIDE: f32 = 0.13;
+const TINT: f32 = 0.22;
 
 /// The height a slider's travel spans in `well`.
 pub(crate) fn reach(well: Rect) -> f32 {
@@ -133,22 +136,21 @@ pub(crate) fn slider(
     }
 }
 
-/// A digital knob round `centre`: its ring lit up to `travel`, or from the
-/// gap at its top, and a pointer in the same colour.
+/// A digital knob in `round`: a cap in its colour with a dark pointer, its
+/// ring lit up to `travel`, or from the gap at its top, on a well tinted in
+/// the same colour.
 pub(super) fn knob(
     painter: &Painter,
-    centre: Pos2,
+    round: Rect,
     (travel, bipolar): (f32, bool),
     (scale, fade): ([Rgba; 2], f32),
     tokens: &Tokens,
 ) {
     let c = &tokens.colours;
-    painter.circle(
-        centre,
-        KNOB / 2.0 - 1.0,
-        colour(c.ink_900),
-        Stroke::new(1.5, colour(c.ink_950)),
-    );
+    let (centre, half) = (round.center(), round.width() / 2.0);
+    let of = |ink: Rgba| colour(ink).gamma_multiply(fade);
+    painter.circle_filled(centre, half, of(mix(c.ink_900, scale[0], TINT)));
+    painter.circle_filled(centre, half * CAP, of(scale[0]));
     let along = |turn: f32| {
         let a = (FROM + turn) * core::f32::consts::TAU;
         vec2(a.cos(), a.sin())
@@ -166,7 +168,7 @@ pub(super) fn knob(
         for i in 0..=sides {
             let to = along(from + (each - BETWEEN) * i as f32 / sides as f32);
             for r in RING {
-                mesh.colored_vertex(centre + to * r, ink);
+                mesh.colored_vertex(centre + to * r * half, ink);
             }
             if i > 0 {
                 let at = first + 2 * i;
@@ -177,9 +179,8 @@ pub(super) fn knob(
     }
     painter.add(mesh);
     let to = along(travel * SWEEP);
-    let ends = [centre + to * POINTER[0], centre + to * POINTER[1]];
-    let ink = colour(scale[0]).gamma_multiply(fade);
-    painter.line_segment(ends, Stroke::new(POINTER_WIDE, ink));
+    let ends = POINTER.map(|at| centre + to * at * half);
+    painter.line_segment(ends, Stroke::new(POINTER_WIDE * half, of(c.ink_950)));
 }
 
 /// `words` in the sliders' face, centred at `at` and no wider than `wide`;

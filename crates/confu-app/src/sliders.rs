@@ -49,11 +49,16 @@ const TALL: f32 = 298.0;
 const SHORT: f32 = 173.0;
 const TALL_VALUE: f32 = 314.0;
 const SHORT_VALUE: f32 = 189.0;
-/// A knob's name at a column's middle and at its foot; from its name to
-/// the knob's middle and on to its value.
-const MIDDLE: f32 = 122.0;
+/// A knob's name over a slider's foot; from the knob's edge to its name
+/// and to its value.
 const FOOT: f32 = 218.0;
-const TO_KNOB: f32 = 48.0;
+const TO_WORD: f32 = 11.0;
+/// A knob is as wide as a slider's well. The EQ's three are larger: the
+/// middle one's name, and how far it goes past its column.
+const KNOB: f32 = COLUMN;
+const LARGE: f32 = 92.0;
+const MIDDLE: f32 = 113.0;
+const PAST: f32 = 4.0;
 /// Points of drag that turn a knob from end to end.
 const TURN: f32 = 200.0;
 /// The glass's height by design, which its foot is measured from.
@@ -201,16 +206,21 @@ fn parts(column: Rect, shape: Shape) -> (Pos2, Rect, Pos2) {
     let at = |y: f32| pos2(column.center().x, column.top() + y);
     let well =
         |to: f32| Rect::from_x_y_ranges(column.x_range(), column.top() + WELL..=column.top() + to);
-    let knob = |name: f32| {
-        let round = Rect::from_center_size(at(name + TO_KNOB), Vec2::splat(draw::KNOB));
-        (at(name), round, at(name + 2.0 * TO_KNOB))
+    let knob = |name: f32, wide: f32, aside: f32| {
+        let at = |y: f32| at(name + y) + vec2(aside, 0.0);
+        let to = wide / 2.0 + TO_WORD;
+        let round = Rect::from_center_size(at(to), Vec2::splat(wide));
+        (at(0.0), round, at(2.0 * to))
     };
+    let aside = (LARGE - COLUMN) / 2.0;
+    let last = TALL_VALUE + more;
     match shape {
         Shape::Tall => (at(NAME), well(TALL + more), at(TALL_VALUE + more)),
         Shape::Short => (at(NAME), well(SHORT + more), at(SHORT_VALUE + more)),
-        Shape::KnobTop => knob(NAME),
-        Shape::KnobMiddle => knob(MIDDLE + more / 2.0),
-        Shape::KnobFoot => knob(FOOT + more),
+        Shape::KnobFoot => knob(FOOT + more, KNOB, 0.0),
+        Shape::High => knob(NAME, LARGE, aside),
+        Shape::Mid => knob(MIDDLE + more / 2.0, LARGE, PAST - aside),
+        Shape::Low => knob(last - LARGE - 2.0 * TO_WORD, LARGE, aside),
     }
 }
 
@@ -270,7 +280,9 @@ fn sliders(ui: &mut Ui, area: Rect, on: &Columns<'_>, led: Rgba, tokens: &Tokens
         words(name_at, label, held);
         words(value_at, param.reads(project, reads), scene);
         let id = Id::unique(("screen slider", i));
-        let hit = body.expand2(vec2((COLUMN + COLUMN_GAP - body.width()) / 2.0, 0.0));
+        // A large knob's corners keep out of its neighbour's.
+        let round = (body.width() - COLUMN) / 4.0;
+        let hit = body.expand2(vec2(COLUMN_GAP / 2.0 - 3.0 * round, -round));
         let r = ui.interact(hit, id, Sense::focusable_noninteractive());
         let travel = param.travel(project);
         r.widget_info(|| WidgetInfo::slider(true, value, &name));
@@ -289,12 +301,16 @@ fn sliders(ui: &mut Ui, area: Rect, on: &Columns<'_>, led: Rgba, tokens: &Tokens
             draw::slider(&painter, body, stands, (scale, fade), tokens);
             draw::reach(body)
         } else {
-            draw::knob(&painter, body.center(), stands, (scale, fade), tokens);
+            draw::knob(&painter, body, stands, (scale, fade), tokens);
             TURN
         };
         asks.curves.mark(&painter, body, 1.0, ink, &param);
         if r.has_focus() {
-            let round = if slides { 4 } else { draw::KNOB as u8 / 2 };
+            let round = if slides {
+                4
+            } else {
+                (body.width() / 2.0) as u8
+            };
             draw::focus(&painter, body, CornerRadius::same(round), ink);
         }
         asks.controls.push(Control {
@@ -480,4 +496,41 @@ pub(crate) fn node(ui: &mut Ui, rect: Rect, salt: &str, (role, label): (Role, &s
             });
         });
     child
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The EQ's three knobs are larger than a column and touch neither each
+    /// other, nor a word, nor the slider beside them.
+    #[test]
+    fn the_eqs_knobs_are_large_and_touch_nothing() {
+        for more in [0.0, 60.0] {
+            let tall = RAIL - WHEEL / 2.0 + more;
+            let column = |n: f32| {
+                let x = n * (COLUMN + COLUMN_GAP);
+                Rect::from_min_size(pos2(x, 0.0), vec2(COLUMN, tall))
+            };
+            let knobs = [(0.0, Shape::High), (1.0, Shape::Mid), (0.0, Shape::Low)]
+                .map(|(n, shape)| parts(column(n), shape));
+            for (i, (_, round, _)) in knobs.iter().enumerate() {
+                assert!(round.width() >= 90.0, "{round:?}");
+                assert!(round.left() >= 0.0 && round.right() <= column(2.0).left() - 6.0);
+                for (j, (name, other, value)) in knobs.iter().enumerate() {
+                    let apart = round.center().distance(other.center());
+                    assert!(
+                        i == j || apart > round.width() + 6.0,
+                        "{i} and {j}: {apart}"
+                    );
+                    // The longest value, "-12.0 dB", and a name's height.
+                    for word in [name, value] {
+                        let word = Rect::from_center_size(*word, vec2(58.0, 12.0));
+                        let off = word.distance_to_pos(round.center()) - round.width() / 2.0;
+                        assert!(off > 3.0, "{i} and a word of {j}: {off}");
+                    }
+                }
+            }
+        }
+    }
 }
