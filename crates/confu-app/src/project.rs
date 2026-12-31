@@ -22,7 +22,7 @@ use egui::accesskit::Role;
 use egui::epaint::CornerRadius;
 use egui::{Align2, FontId, Id, Rect, Sense, Ui, WidgetInfo};
 
-use crate::action::{Action, Area, Ask, Export, Page, Sheet};
+use crate::action::{Action, Area, Ask, Export, Ours, Page, Sheet};
 use crate::asks::Asks;
 use crate::bar::Look;
 use crate::black::{self, page as column};

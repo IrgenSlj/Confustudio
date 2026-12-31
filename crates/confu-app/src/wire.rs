@@ -242,8 +242,9 @@ pub mod output {
     pub const OPEN_SONG: u16 = 29;
     /// Say whether the song is stored.
     pub const KEPT: u16 = 30;
-    /// Fetch the trailer, for `ui_import`.
-    pub const TRAILER: u16 = 31;
+    /// Fetch the file of this name beside the page, a song the studio brings
+    /// along, for `ui_import`.
+    pub const OURS: u16 = 31;
     /// Choose a sound for the sampler, for `ui_take`.
     pub const CHOOSE_SOUND: u16 = 32;
     /// Study the recording of this 32-byte digest, for `STUDIED`.

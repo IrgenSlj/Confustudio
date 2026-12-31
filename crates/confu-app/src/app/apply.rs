@@ -214,7 +214,6 @@ impl App {
                 self.studies.keep(before);
                 self.session.apply(Actor::User, None, command, now_ms)
             }
-            Action::Afresh => self.start_over(now_ms),
             Action::Stroke { key, command } => {
                 if self.refusing.contains(&key) {
                     return Outcome::Same;
@@ -544,7 +543,6 @@ impl App {
             Action::Edit(_)
             | Action::Load(_)
             | Action::FitSound(..)
-            | Action::Afresh
             | Action::Stroke { .. }
             | Action::Write { .. }
             | Action::StrokeEnd(_)

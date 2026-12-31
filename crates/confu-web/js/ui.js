@@ -637,7 +637,7 @@ export class Interface {
         }
         case OUT.OPEN_SONG: onLift(() => this.onopen?.()); break;
         case OUT.KEPT: this.onkept?.(); break;
-        case OUT.TRAILER: this.ontrailer?.(); break;
+        case OUT.OURS: this.onours?.(new TextDecoder().decode(bytes())); break;
         case OUT.FULL_SCREEN: onLift(() => this.onfull?.()); break;
         case OUT.FRAME:
           ppp = v.getFloat32(at, true);

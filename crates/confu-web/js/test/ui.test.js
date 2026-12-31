@@ -46,6 +46,20 @@ test('a first visit opens the trailer on its arrangement', () => {
   assert.deepEqual(JSON.parse(ui.patch()), JSON.parse(input('trailer.patch.json')));
 });
 
+test('a song the studio brings along opens from its own file, cued as a whole', () => {
+  for (const file of ['start.json', 'trailer.json']) {
+    const ui = open();
+    ui.frame(0);
+    const before = ui.patch();
+    ui.import(served(file), 3);
+    ui.frame(16);
+    const whole = open(undefined, served(file).toString('utf8'), true);
+    whole.frame(0);
+    assert.notEqual(ui.patch(), before, file);
+    assert.deepEqual(JSON.parse(ui.patch()), JSON.parse(whole.patch()), file);
+  }
+});
+
 test('the page puts on a theme by name', () => {
   const ui = open();
   ui.frame(0);

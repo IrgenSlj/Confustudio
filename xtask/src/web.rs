@@ -423,7 +423,12 @@ fn build(what: For) -> Result<PathBuf> {
             copy(&from, &to)?;
         }
     }
-    write(&site.join("trailer.json"), &made(&["song", "trailer"])?)?;
+    for ours in ["trailer", "start"] {
+        write(
+            &site.join(ours).with_extension("json"),
+            &made(&["song", ours])?,
+        )?;
+    }
     println!("web: site at {}", site.display());
     Ok(site)
 }

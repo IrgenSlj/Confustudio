@@ -87,7 +87,7 @@ mod wheel;
 pub mod wire;
 mod zones;
 
-pub use action::{Action, Ask, Export, Share, To};
+pub use action::{Action, Ask, Export, Ours, Share, To};
 pub use app::{App, Frame, Saved};
 pub use link::{Link, Message, Outbox};
 pub use mic::Mic;

@@ -2,7 +2,7 @@
 //! and what a page that stored it opens.
 
 use super::*;
-use confu_app::Ask;
+use confu_app::{Ask, Ours};
 use confu_session::Session;
 use confu_song::Cue;
 
@@ -137,6 +137,8 @@ fn pattern_c10_new_starts_afresh_and_undo_brings_the_song_back() {
     d.tap(Text::ShowProject.name());
     d.tap(Text::FileTab.name());
     d.tap(Text::StartAfresh.name());
+    assert_eq!(d.app.asks(), Some(Ask::Ours(Ours::Start)));
+    d.app.open_ours(Project::start()).unwrap();
     assert!(d.app.session().project() == &Project::start());
     assert_eq!(d.app.session().cue(), Cue::arrangement(&Project::start()));
     // Undo's key wakes in the next frame.

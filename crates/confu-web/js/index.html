@@ -388,9 +388,9 @@ else try {
   const SETTINGS = 'confu.settings';
   const STUDIO = 'confu.studio';
   const theme = query.get('theme') ?? kept(LOOK);
-  // A first visit opens the trailer, the song the studio brings along.
-  const fresh = async () => {
-    const file = 'trailer.json';
+  /** The file of a song the studio brings along; a first visit opens the
+   * trailer. */
+  const ours = async (file = 'trailer.json') => {
     const response = await fetch(file, { cache: 'no-cache' });
     if (!response.ok) throw new Error(`${file}: ${response.status} ${response.statusText}`);
     return response.text();
@@ -434,7 +434,7 @@ else try {
   };
   const stored = songs?.open().catch(unkept(WORDS.UNKEPT));
   // Downloads beside the interface's module, and only when nothing is kept.
-  const first = Promise.resolve(stored).then((segments) => (segments?.length ? undefined : fresh()));
+  const first = Promise.resolve(stored).then((segments) => (segments?.length ? undefined : ours()));
   first.catch(() => {});
   // A damaged song is the person's still: they can save it as it is.
   const aside = (bytes) => {
@@ -450,7 +450,7 @@ else try {
     } catch (error) {
       unkept(WORDS.UNOPENED)(error);
     }
-    module.open((await first) ?? (await fresh()), true);
+    module.open((await first) ?? (await ours()), true);
   };
   const studio = songs && kept(STUDIO);
   ui = await Interface.start($('ui'), { wasm: 'confu_app.wasm', open, theme, settings: kept(SETTINGS), studio, mirror: $('mirror'), speech });
@@ -493,11 +493,11 @@ else try {
   ui.onreopen = () => (only ? offered.click() : location.reload());
   ui.onsong = onsong;
   ui.onopen = () => songInput.click();
-  ui.ontrailer = async () => {
+  ui.onours = async (file) => {
     try {
-      ui.import(new TextEncoder().encode(await fresh()), 3);
+      ui.import(new TextEncoder().encode(await ours(file)), 3);
     } catch (error) {
-      tell(fill(WORDS.NO_TRAILER, error.message));
+      tell(fill(WORDS.NO_OURS, error.message));
     }
   };
   ui.onsave = saveSettings;

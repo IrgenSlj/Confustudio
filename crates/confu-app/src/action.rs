@@ -81,9 +81,28 @@ pub enum Ask {
     Kept,
     /// Choose the file of a song or a track, and open it.
     OpenSong,
-    /// Fetch the trailer, the song the studio brings along, and open it
-    /// ([`crate::App::open_trailer`]).
+    /// Fetch this song, and open it ([`crate::App::open_ours`]).
+    Ours(Ours),
+}
+
+/// A song the studio brings along: a file beside the page, fetched when it
+/// is asked for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ours {
+    /// What a first visit opens: all the studio can do.
     Trailer,
+    /// A small track to play with.
+    Start,
+}
+
+impl Ours {
+    /// Its file on the site.
+    pub(crate) const fn file(self) -> &'static str {
+        match self {
+            Self::Trailer => "trailer.json",
+            Self::Start => "start.json",
+        }
+    }
 }
 
 impl Ask {
@@ -119,8 +138,6 @@ pub enum Action {
     FitSound(Command, Before),
     /// Let the curves go on that wait for the hand.
     Back,
-    /// The first song in this one's place: one undo step too.
-    Afresh,
     /// A step of a view's stroke `key`: the steps of one stroke are one
     /// gesture (D2), and one undo step, until the view ends it.
     Stroke {

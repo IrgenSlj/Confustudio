@@ -3,7 +3,7 @@
 //! effect or kind of edit fails here until the trailer plays it.
 
 use super::*;
-use confu_app::Ask;
+use confu_app::{Ask, Ours};
 use confu_engine::Activity;
 use confu_modules::MODULES;
 use confu_sdk::{ModuleFactory, ModuleKind};
@@ -339,8 +339,8 @@ fn project_trailer_opens_from_the_project_page() {
     d.tap(Text::ShowProject.name());
     d.tap(Text::FileTab.name());
     d.tap(Text::OpenTrailer.name());
-    assert_eq!(d.app.asks(), Some(Ask::Trailer));
-    d.app.open_trailer(Project::trailer()).unwrap();
+    assert_eq!(d.app.asks(), Some(Ask::Ours(Ours::Trailer)));
+    d.app.open_ours(Project::trailer()).unwrap();
     d.idle(50.0);
     assert!(d.app.session().project() == &Project::trailer());
     let cue = d.app.session().cue();
