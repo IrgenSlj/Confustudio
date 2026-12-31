@@ -18,6 +18,7 @@ mod faces;
 mod heads;
 mod key;
 mod lamps;
+mod live;
 mod loudness;
 mod missing;
 pub(crate) mod screen;
@@ -86,11 +87,16 @@ pub fn height(module: &str) -> f32 {
     face(module).map_or(missing::HEIGHT, |f| f.laid(Form::Short).height)
 }
 
-/// The band each EQ's knobs turn, once one was touched.
+/// What one place keeps of the pedals it shows.
 #[derive(Default)]
-pub struct Bands(BTreeMap<BlockId, usize>);
+pub struct Pedals {
+    /// The band each EQ's knobs turn, once one was touched.
+    bands: BTreeMap<BlockId, usize>,
+    /// The prints that move with the sound.
+    live: live::Live,
+}
 
-impl Bands {
+impl Pedals {
     /// Draws `block`'s pedal in `form` with its top left at `at`, `u` points
     /// a unit, clipped to `clip`, its lamps in `light`; asks for the edits
     /// its controls make.
@@ -112,11 +118,12 @@ impl Bands {
             return missing::show(ui, place, tall, (topology, block), cx.tokens);
         };
         if block.module != confu_modules::eq::DESCRIPTOR.id {
-            return show(ui, place, (cx, block, &face.laid(form)), light, asks);
+            let laid = face.laid(form);
+            return show(ui, place, (cx, block, &laid), light, (&mut self.live, asks));
         }
-        let band = self.0.entry(block.id).or_insert(eq::FIRST);
+        let band = self.bands.entry(block.id).or_insert(eq::FIRST);
         let laid = eq::turned(face, *band).laid(form);
-        show(ui, place, (cx, block, &laid), light, asks);
+        show(ui, place, (cx, block, &laid), light, (&mut self.live, asks));
         let place = (at + vec2(0.0, laid.screen.unwrap_or(0.0)) * u, u, clip);
         let name = called(topology, block);
         eq::show(ui, place, (cx, block, &name), colour(light), band, asks);
@@ -131,7 +138,7 @@ fn show(
     (at, u, clip): (Pos2, f32, Rect),
     (cx, block, laid): (&Cx, &Block, &Laid),
     light: Rgba,
-    asks: &mut Asks,
+    (live, asks): (&mut live::Live, &mut Asks),
 ) {
     let (project, tokens) = (cx.session.project(), cx.tokens);
     let face = &laid.face;
@@ -155,10 +162,23 @@ fn show(
         Form::Short => "side",
     };
     let worn = prints::worn(ui.ctx());
-    coat(pen, rect, face.coat, tokens);
+    let ground = live::ground(block.module).filter(|_| worn);
+    coat(pen, rect, ground.unwrap_or(face.coat), tokens);
+    let spot = live::Spot {
+        at,
+        u,
+        form: laid.form,
+        height: laid.height,
+    };
+    if worn {
+        live.under(ui, &painter, spot, (cx, block), asks);
+    }
     let print = format!("{}-{size}{}", face.print, if worn { "" } else { "-bare" });
     let inner = (rect.shrink(RIM * u), pen.corners(INNER));
     prints::show(&painter, inner, (&print, prints::WHOLE));
+    if worn {
+        live.over(&painter, spot, (cx, block), asks);
+    }
     screws(pen, rect);
     let (top, under) = laid.names;
     let under = under.map(|y| place(0.0, y).y);

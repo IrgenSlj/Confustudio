@@ -53,7 +53,7 @@ cargo xtask <task>
                          plant faults one at a time in the core functions not recorded as
                          tested, run the tests, record those caught; --check runs nothing
   loom                   test the real-time primitives, then model-check them
-  art PACKAGE            the faces' pictures, from the designer's package into
+  art PACKAGE [FACE]     the faces' pictures, from the designer's package into
                          assets/prints (CONFU_BROWSER, cwebp)
   web [--record | draft | test [ROW]]
                          build the engine for the browser, audit its imports, exports and
@@ -88,7 +88,8 @@ fn main() -> ExitCode {
         ["layers"] => layers::check(),
         ["mutants", rest @ ..] => mutants::cli(rest),
         ["loom"] => check::rt(),
-        ["art", package] => art::build(package),
+        ["art", package] => art::build(package, None),
+        ["art", package, face] => art::build(package, Some(face)),
         ["web", rest @ ..] => web::cli(rest),
         [] | ["help"] | ["--help"] | ["-h"] => {
             println!("{HELP}");

@@ -23,7 +23,7 @@ use crate::colour::Picker;
 use crate::control::Held;
 use crate::mode::Cx;
 use crate::pads::{Grid, PAGE};
-use crate::pedal::{self, Bands};
+use crate::pedal::{self, Pedals};
 use crate::presets;
 use crate::rack::Effects;
 use crate::seq::{Faces, Focus};
@@ -109,7 +109,7 @@ pub struct State {
     leaf: usize,
     turned: Option<BlockId>,
     /// The band each EQ's knobs turn.
-    bands: Bands,
+    bands: Pedals,
     faces: Faces,
 }
 

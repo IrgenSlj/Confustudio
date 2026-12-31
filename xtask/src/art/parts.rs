@@ -51,6 +51,7 @@ pub fn sheet() -> Scene {
         size: [ROW as f64 * CELL, cells.len().div_ceil(ROW) as f64 * CELL],
         svg,
         quality: 85,
+        clear: super::scene::CLEAR,
     }
 }
 

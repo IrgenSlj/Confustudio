@@ -25,7 +25,7 @@ use crate::board::{self, Board};
 use crate::chains;
 use crate::mode::{Cx, Mode};
 use crate::panel::{INSET, INSIDE, Roll};
-use crate::pedal::{self, Bands, Form};
+use crate::pedal::{self, Form, Pedals};
 use crate::seq::Focus;
 use crate::strip::{self, places};
 
@@ -53,7 +53,7 @@ pub struct Effects {
     /// The group's name being typed, and its Ungroup key's question.
     group: Row,
     /// The band each EQ's knobs turn.
-    bands: Bands,
+    pedals: Pedals,
     /// The channel the mixer's pedals are on, from 1, while it shows them.
     insert: Option<usize>,
 }
@@ -285,7 +285,7 @@ impl Effects {
                 (self.board).remove(ui, (at, u, rect), (topology, block), cx.tokens, asks);
             }
             let place = (at, u, rect);
-            self.bands
+            self.pedals
                 .pedal(ui, place, (cx, block, Form::Short), light, asks);
             top += pedal::height(block.module) + GAP;
         }
@@ -299,7 +299,7 @@ impl Effects {
         if let Some(module) = last {
             let place = (pos2(left, rect.top() + top * u), u, rect);
             let limiter = Block::new(topology.limiter, module);
-            self.bands
+            self.pedals
                 .pedal(ui, place, (cx, &limiter, Form::Short), light, asks);
         }
     }

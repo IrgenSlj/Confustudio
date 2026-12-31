@@ -15,7 +15,7 @@ const RACK: Rect = Rect::from_min_max(pos2(0.0, 0.0), pos2(320.0, 1200.0));
 pub(crate) const SLACK: f64 = 1.0;
 
 /// One pedal drawn at the rack's top left, a point a unit.
-struct One(BlockId, Form, Bands);
+struct One(BlockId, Form, Pedals);
 
 impl Mode for One {
     fn show(&mut self, cx: &Cx, ui: &mut Ui, rect: Rect, asks: &mut Asks) {
@@ -156,7 +156,7 @@ fn pattern_d5_each_pedal_stands_as_designed() {
         };
         let name = descriptor(module).expect("a module").name;
         for (form, key) in [(Form::Tall, "pads"), (Form::Short, "side")] {
-            h.frame_in(&mut One(id, form, Bands::default()), RACK, Vec::new());
+            h.frame_in(&mut One(id, form, Pedals::default()), RACK, Vec::new());
             let form = p.get(key).expect("a form");
             let mut want = measured(module, form);
             for (key, label) in [("footswitch", Text::OnSaid), ("trails", Text::TrailsOf)] {
@@ -179,7 +179,7 @@ fn a_short_pedal_keeps_every_control_of_the_tall() {
             module => insert(&mut h, module),
         };
         let mut drawn = |form| {
-            h.frame_in(&mut One(id, form, Bands::default()), RACK, Vec::new());
+            h.frame_in(&mut One(id, form, Pedals::default()), RACK, Vec::new());
             let has = |n: &accesskit::Node, role| n.role() == role;
             let pedal = (h.nodes.iter())
                 .find(|(_, n)| has(n, accesskit::Role::Group))

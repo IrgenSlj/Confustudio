@@ -33,7 +33,7 @@ cargo xtask web                   # build the browser WASM modules into target/s
 cargo xtask web draft             # the same in seconds, to look at: never weighed or shipped
 cargo xtask web test [ROW]        # the browser host's JS tests
 cargo xtask web browser [phone]   # the journeys in CONFU_BROWSER, or the phone engine (macOS)
-cargo xtask art                   # face art in its shipped sizes, target/art/compare.html
+cargo xtask art PACKAGE [FACE]    # the faces' prints, from the owner's design package
 cargo xtask oracle diff all       # compare current outputs with expected hashes
 cargo xtask oracle legacy         # reproduce the frozen baseline until rebase
 cargo xtask mutants               # after an engine-core change (slow)

@@ -13,6 +13,8 @@ pub struct Scene {
     pub size: [f64; 2],
     pub svg: String,
     pub quality: u32,
+    /// The quality its clearness is kept in.
+    pub clear: u32,
 }
 
 /// The rim round a face, which the app draws.
@@ -20,11 +22,34 @@ const RIM: f64 = 5.5;
 /// Quality for a print, and for fine light plastic, which shows more.
 const PRINT: u32 = 80;
 const PLASTIC: u32 = 85;
+/// Quality for what is seen through; for grain all over, where nobody sees
+/// how many steps it has, and every one costs.
+pub const CLEAR: u32 = 90;
+const GRAIN: u32 = 10;
 /// A pedal's picture in a list and an instrument's, in units, and how many
 /// pedals stand in a row of the sheet of them.
 const PEDAL: [f64; 2] = [120.0, 80.0];
 const SYNTH: f64 = 148.0;
 const ROW: usize = 5;
+
+/// The prints that follow the sound, and the parts of them that stand
+/// still: the app draws the others under these (`confu-app`'s `pedal/live`).
+const LIVE: [(&str, &[&str]); 4] = [
+    ("delay", &["-grit", "-sun"]),
+    ("reverb", &["-grit", "-couple"]),
+    ("ensemble", &["-landscape"]),
+    ("echo", &["-base", "asleep"]),
+];
+/// The Delay's planets, each in a square of its own: its part, and its
+/// middle and radius in the print.
+const PLANETS: [(&str, [f64; 3]); 3] = [
+    ("planet-1", [223.42, 186.43, 11.7]),
+    ("planet-2", [43.11, 168.7, 29.68]),
+    ("planet-3", [235.14, 36.57, 17.19]),
+];
+const PLANET: f64 = 72.0;
+/// What holds the Marsattack pilots' eyes, on the pads and beside.
+const EYES: [Rect; 2] = [[104.0, 130.0, 136.0, 34.0], [50.0, 180.0, 182.0, 100.0]];
 
 /// `[x, y, width, height]`.
 type Rect = [f64; 4];
@@ -77,6 +102,7 @@ impl Of<'_> {
             size,
             svg,
             quality: PRINT,
+            clear: CLEAR,
         }
     }
 
@@ -86,15 +112,66 @@ impl Of<'_> {
         let inside = units.map(|side| side - 2.0 * RIM);
         let within = [0.0, 0.0, inside[0], inside[1]];
         let worn = image(&self.file(&["sizes", size, "wear", "file"])?, within);
-        let print = self.file(&["sizes", size, "artwork", "file"])?;
-        let print = image(&print, [-RIM, -RIM, units[0], units[1]]);
+        let whole = [-RIM, -RIM, units[0], units[1]];
+        let print = match LIVE.iter().find(|live| live.0 == self.id) {
+            Some((_, still)) => self.parts(size, still, whole)?,
+            None => image(&self.file(&["sizes", size, "artwork", "file"])?, whole),
+        };
         let coat = self.shared(text_at(self.face, &["artwork_off", "material"])?)?;
         let tile = number_at(self.face, &["artwork_off", "material_tile_units"])?;
         let colour = text_at(self.face, &["artwork_off", "colour", "hex"])?;
         let bare = fill(within, colour) + &tiled(&coat, tile, within);
-        scenes.push(self.scene(size.to_owned(), inside, print + &worn));
+        let mut print = self.scene(size.to_owned(), inside, print + &worn);
+        if matches!(self.id, "delay" | "reverb") {
+            print.clear = GRAIN;
+        }
+        scenes.push(print);
         scenes.push(self.scene(format!("{size}-bare"), inside, bare + &worn));
+        match (self.id, size) {
+            ("delay", "pads") => {
+                let mut svg = String::new();
+                for (n, (part, [x, y, r])) in PLANETS.iter().enumerate() {
+                    let print = self.parts(size, &[part], whole)?;
+                    let _ = write!(
+                        svg,
+                        "<svg x=\"{}\" width=\"{PLANET}\" height=\"{PLANET}\" \
+                         viewBox=\"{} {} {} {}\">{print}</svg>",
+                        n as f64 * PLANET,
+                        x - r - RIM,
+                        y - r - RIM,
+                        2.0 * r,
+                        2.0 * r
+                    );
+                }
+                let size = [PLANETS.len() as f64 * PLANET, PLANET];
+                scenes.push(self.scene("planets".to_owned(), size, svg));
+            }
+            ("echo", _) => {
+                let [x, y, w, h] = EYES[usize::from(size == "side")];
+                let at = [-x, -y, units[0], units[1]];
+                let awake = self.parts(size, &["base", "awake"], at)?;
+                let worn = [RIM - x, RIM - y, inside[0], inside[1]];
+                let worn = image(&self.file(&["sizes", size, "wear", "file"])?, worn);
+                scenes.push(self.scene(format!("{size}-awake"), [w, h], awake + &worn));
+            }
+            _ => {}
+        }
         Ok(())
+    }
+
+    /// The parts of a print whose files' names have one of `wanted`, over
+    /// `at`.
+    fn parts(&self, size: &str, wanted: &[&str], at: Rect) -> Result<String> {
+        let mut svg = String::new();
+        for part in list_at(self.face, &["sizes", size, "moving_parts", "parts"])? {
+            let file = text_at(part, &["file"])?;
+            if wanted.iter().any(|name| file.contains(name)) {
+                svg += &image(&self.shared(file)?, at);
+            }
+        }
+        (!svg.is_empty())
+            .then_some(svg)
+            .ok_or_else(|| format!("{}: no part {}", self.id, wanted.join(", ")))
     }
 
     /// An instrument: its picture, the same place with the art off, and its
@@ -245,6 +322,7 @@ fn list(faces: &[(&str, String)]) -> Scene {
         size: [ROW as f64 * PEDAL[0], under + SYNTH],
         svg,
         quality: PRINT,
+        clear: CLEAR,
     }
 }
 

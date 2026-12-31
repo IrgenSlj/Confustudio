@@ -45,8 +45,15 @@ Today a face is a table of measures (`crates/confu-app/src/face/`,
 `crates/confu-app/src/pedal/faces.rs`) over a print (`assets/prints/`). The
 page fetches a print when its face is first shown and unpacks it away from
 the interface; until then, and with **Artwork on pedals and instruments**
-off, the face is complete without it. `cargo xtask art PACKAGE` makes the
-prints from the owner's design package, which stays outside the repository.
+off, the face is complete without it. `cargo xtask art PACKAGE [FACE]` makes
+the prints from the owner's design package, which stays outside the repository.
+
+Four prints move with the sound (`crates/confu-app/src/pedal/live.rs`): each
+note that goes into a Delay sends waves over its rings, one into a Reverb runs
+down its tunnel, the Ensemble's lights sway, and a Marsattack's pilots are
+awake while their heads play. The app draws these parts as shapes under a
+print with clear places. A pedal that is off, a stopped song and a device set
+to reduced motion hold them still.
 
 The [face browser tests](https://github.com/IrgenSlj/Confustudio/blob/legacy-final/app/e2e/faces.spec.ts) cover desktop and touch
 entry points, edits and reload. Use the

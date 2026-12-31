@@ -104,11 +104,16 @@ pub fn show(painter: &Painter, (rect, corners): (Rect, CornerRadius), (name, uv)
 /// picture with it.
 pub fn turned(painter: &Painter, (rect, angle): (Rect, f32), (name, uv): (&str, Rect)) {
     if painter.clip_rect().intersects(rect) {
-        let mut mesh = Mesh::with_texture(texture(painter.ctx(), name));
-        mesh.add_rect_with_uv(rect, uv, Color32::WHITE);
-        mesh.rotate(Rot2::from_angle(angle), rect.center());
-        painter.add(mesh);
+        painter.add(mesh(painter.ctx(), (rect, angle), (name, uv)));
     }
+}
+
+/// That, for whoever draws it.
+pub fn mesh(ctx: &Context, (rect, angle): (Rect, f32), (name, uv): (&str, Rect)) -> Mesh {
+    let mut mesh = Mesh::with_texture(texture(ctx, name));
+    mesh.add_rect_with_uv(rect, uv, Color32::WHITE);
+    mesh.rotate(Rot2::from_angle(angle), rect.center());
+    mesh
 }
 
 /// The faces on the one picture that has them all for the lists: the pedals

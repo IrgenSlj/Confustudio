@@ -1,5 +1,6 @@
-//! `cargo xtask art <package>`: the pictures of the pedals' and the
-//! instruments' faces, from the designer's package into `assets/prints/`.
+//! `cargo xtask art <package> [face]`: the pictures of the pedals' and the
+//! instruments' faces, or of one, from the designer's package into
+//! `assets/prints/`.
 //! The package's masters are large and stay outside the repository; what is
 //! tracked is what ships. A piece is a print, its wear and what is printed
 //! on it, made one: the app shows one opaque picture and paints the live
@@ -20,16 +21,24 @@ const SCALE: f64 = 2.0;
 /// How many browsers draw at once.
 const LANES: usize = 6;
 
-pub fn build(package: &str) -> Result {
+pub fn build(package: &str, only: Option<&str>) -> Result {
     let package = std::fs::canonicalize(package).map_err(|e| format!("{package}: {e}"))?;
     let browser = std::env::var("CONFU_BROWSER")
         .map_err(|_| "set CONFU_BROWSER to a browser that can take headless screenshots")?;
     let mut scenes = scene::all(&package)?;
     scenes.push(parts::sheet());
+    if let Some(face) = only {
+        scenes.retain(|scene| scene.name.split('-').next() == Some(face));
+        if scenes.is_empty() {
+            return Err(format!("no face {face}"));
+        }
+    }
     let to = root().join("assets/prints");
     let work = root().join("target/art");
     let _ = std::fs::remove_dir_all(&work);
-    let _ = std::fs::remove_dir_all(&to);
+    if only.is_none() {
+        let _ = std::fs::remove_dir_all(&to);
+    }
     for dir in [&work, &to] {
         std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     }
@@ -39,7 +48,11 @@ pub fn build(package: &str) -> Result {
                 let (scenes, browser, work, to) = (&scenes, &browser, &work, &to);
                 s.spawn(move || {
                     (scenes.iter().skip(lane).step_by(LANES))
-                        .try_for_each(|scene| draw(scene, browser, work, to))
+                        // A browser among many now and then draws nothing.
+                        .try_for_each(|scene| {
+                            draw(scene, browser, work, to)
+                                .or_else(|_| draw(scene, browser, work, to))
+                        })
                 })
             })
             .collect();
@@ -90,7 +103,8 @@ fn draw(scene: &Scene, browser: &str, work: &Path, to: &Path) -> Result {
         return Err(format!("{name}: no picture"));
     }
     let encoded = Command::new("cwebp")
-        .args(["-quiet", "-m", "6", "-sharp_yuv", "-alpha_q", "90"])
+        .args(["-quiet", "-m", "6", "-sharp_yuv"])
+        .args(["-alpha_q", &scene.clear.to_string()])
         .args(["-crop", "0", "0", &wide.to_string(), &tall.to_string()])
         .args(["-q", &scene.quality.to_string()])
         .arg(&png)
