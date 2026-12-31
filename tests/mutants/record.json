@@ -20,42 +20,42 @@
     "frames e3ccf2f04343668b",
     "holding bb618133df392a48",
     "played 81644dcbed9376f9",
-    "scan 81630173c91d0643",
+    "scan ca0d59fd8d04648b",
     "trip b875dbeccd5b22d5",
     "wake 10f60061111165a9"
   ],
   "crates/confu-engine/src/latency.rs": [
     "add 28d01859d8a8028e",
     "clear 97da498afe19ed3f",
-    "compensate 3ccdadeef6fa025d",
+    "compensate 3a132951577c7a75",
     "feed 875907d349a2b6fc",
     "holds_silence 6c99ccb9401d56c2",
-    "run fa0595305d554b4c"
+    "run fa0595305d554b4c",
+    "take_over fbfa9a9a19d526c3"
   ],
   "crates/confu-engine/src/lib.rs": [
     "apply_step 8c5a7291acf5962f",
-    "can_install_sample 8c4b61dd016dec8a",
     "deliver 105a6f27448cdb74",
     "execution_order 50c7036504fa993d",
     "hand_param 16a8a2495588d3a6",
-    "has_sample 5f0c1f1ee3f911ca",
     "hold_param 7708988731ad1204",
-    "install_sample 3ffe043295120551",
     "live 221af3a02cdaa745",
     "load d413fab5eb9f11ec",
     "load_prepared 7ceaace41c8bdb84",
-    "missing_samples 9b0fba2cf2034321",
     "note ff34dc60c64b799f",
     "note_expr a692038bc6a1fc3b",
     "push_param 60ebffa57b291b20",
-    "receive_midi 36d26c77cbd85a8f",
     "release_midi 1ff136593a417a55",
     "replace d5233857cc1265a4",
-    "reset c8cf3a1a906f11c3",
+    "reset f391b62954ca0d54",
     "schedule f1683f90f6593bf9",
-    "select_track 02bd3db88d9954a9",
+    "select_track cc5bd69109487cd3",
+    "set_bend_range e6efb1d9cafb215d",
     "set_bypass adc3882ad6578d72",
-    "set_midi_input 6c6a539e3e9c0751",
+    "set_fine 3f0e08a39fae41f1",
+    "set_midi_clock 5a66a4ac301fcf13",
+    "set_midi_input 26dd69e8a5188246",
+    "set_mpe 96d541115dc183d0",
     "set_param 93e9ad89f8215825",
     "set_param_by_id d88ca67d5e921cef",
     "set_prefader c79850d8f266cfb8",
@@ -66,7 +66,8 @@
     "steady e90bdf842ec671f1",
     "take_levels d5f1fa038f17b600",
     "take_trip fc1ba3b630e54302",
-    "write_data 6f77970b4d6aea3e"
+    "turn_wheels 43865886fbc60d3c",
+    "write_data b0eb712344d06953"
   ],
   "crates/confu-engine/src/live.rs": [
     "clear f5da2321386cfd94",
@@ -89,19 +90,21 @@
   "crates/confu-engine/src/midi.rs": [
     "key_bit fdc998c6f07ed470",
     "line c27685d0880931cf",
+    "merge_from a654564ae79aa850",
     "merge_pass b0fbfbeff3d88773",
-    "new 16917c0716b95697",
-    "pay 417887b71ddef085",
+    "new 4855fdbfc30eb2b8",
     "push c0b01baed2a323e3",
     "release 3e24154f1f618673",
     "room 0a5de08d2eb9fb41",
-    "sort_from 1cce725b662bb176",
-    "take 4bedf3a64c686745"
+    "send abdba7b95397442f",
+    "sort_from dc0e6ac5b6952359",
+    "take d4d8eac7dd5dcca6"
   ],
   "crates/confu-engine/src/modulation.rs": [
     "apply a82f73712ab73754",
     "at 27c5dc018752e722",
-    "check 1e4593f91031992e",
+    "at 353259ac2c13e53c",
+    "check 06be888f0893decc",
     "is_empty d72ff64a30b9f194",
     "line 8d87103b15bec9c4",
     "moved 877b90c0389a838c",
@@ -112,7 +115,7 @@
   "crates/confu-engine/src/process.rs": [
     "copy_bus b3809a374043e276",
     "process d33d9e80f38194df",
-    "process_block 272fd5ddd6ce8ae1",
+    "process_block 2dac5ff773f5dcc3",
     "process_buses 5244ea703861ce93",
     "process_with_cue ea3d810b72992f73",
     "render_outputs 6e031d3e2c3e170d"
@@ -125,11 +128,14 @@
   ],
   "crates/confu-engine/src/receive.rs": [
     "forget f523645cfb9bb721",
-    "note d9a85d9a8e2d0378",
-    "remap 1841fa7c35c8f59d",
-    "select 9196880a45b3efbc",
-    "set_input 3a203cbc4be893d9",
-    "start b94607a520b47ee8"
+    "from a2aff30685ea7349",
+    "note cec4bd97626dba00",
+    "plays 402cf4603d738b3f",
+    "remap 59bffc534da83299",
+    "select 27b28697260b98f7",
+    "set_input 2da161bae5d4dd3b",
+    "set_mpe a8ad7054933fb619",
+    "start cc8d1d26d26225a3"
   ],
   "crates/confu-engine/src/repeat.rs": [
     "forget 3f8c4a3aaf9748e3",
@@ -148,11 +154,12 @@
     "latency_ambiguous 6a85ca4e03e567a4",
     "play 46739633cf721559",
     "playing 59d16c2d6ea18334",
+    "retune e6a65bbc85e4c29b",
     "seek b8efadea2813b07a",
     "set_click dc63be53529d6c55",
     "set_click_as 8f59a15f3281f60c",
     "set_meter 8445d60dbd625787",
-    "set_tempo cb8bc6aba72e53ac",
+    "set_tempo f20f96d3fba44327",
     "stop 16c71b53f9096e34"
   ],
   "crates/confu-sdk/src/curve.rs": [

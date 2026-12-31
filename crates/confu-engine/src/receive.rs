@@ -668,4 +668,31 @@ mod tests {
             "{played:?}"
         );
     }
+
+    /// Half a turn moves a param half as far, and the wheels push no more
+    /// params than their list holds, so it never grows while sound plays.
+    #[test]
+    fn a_wheel_pushes_by_how_far_it_is_turned_and_no_more_than_fits() {
+        let one_more = PUSHED as u32 + 1;
+        let routes: Vec<_> = (0..one_more)
+            .map(|t| Route {
+                wheel: Some((3, 0.5)),
+                ..route(t, t as usize, Some(0))
+            })
+            .collect();
+        let mut r = receive(&routes);
+        let mut pushed = Vec::new();
+        play(&mut r, &[(0, &[0xB0, WHEEL, 127])]);
+        r.settle(&mut |slot, param, by| pushed.push((slot, param, by)));
+        let all: Vec<_> = (0..PUSHED).map(|slot| (slot, 3, 0.5)).collect();
+        assert_eq!(pushed, all);
+
+        pushed.clear();
+        play(&mut r, &[(0, &[0xB0, WHEEL, 64])]);
+        r.settle(&mut |slot, param, by| pushed.push((slot, param, by)));
+        let (back, now) = pushed.split_at(PUSHED);
+        assert!(back.iter().all(|&(_, _, by)| by == 0.0));
+        let half: Vec<_> = (0..PUSHED).map(|slot| (slot, 3, 0.25)).collect();
+        assert_eq!(now, half);
+    }
 }
