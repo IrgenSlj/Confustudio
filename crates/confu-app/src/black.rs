@@ -201,6 +201,16 @@ fn ring(painter: &Painter, rect: Rect, corners: CornerRadius, tokens: &Tokens) {
     painter.rect_stroke(rect, corners, stroke, StrokeKind::Inside);
 }
 
+/// The light of a key that is on: an ellipse through its corners.
+pub(crate) fn light(painter: &Painter, rect: Rect, round: CornerRadius, tokens: &Tokens) {
+    let c = &tokens.colours;
+    let reach = rect.size() / 2.0 * std::f32::consts::SQRT_2 * LIT;
+    paint::shaded(painter, rect, round, |at| {
+        let out = ((at - rect.center()) / reach).length().min(1.0);
+        colour(mix(c.strip_lit_core, c.strip_lit, out))
+    });
+}
+
 /// A key's `face` with the light on it: over its `side`, or flat.
 fn body(
     painter: &Painter,
@@ -228,14 +238,7 @@ fn body(
                 Color32::from_white_alpha((f32::from(SHEEN) * up).round() as u8)
             });
         }
-        Face::On => {
-            // An ellipse through the corners.
-            let reach = rect.size() / 2.0 * std::f32::consts::SQRT_2 * LIT;
-            paint::shaded(painter, rect, round, |at| {
-                let out = ((at - rect.center()) / reach).length().min(1.0);
-                colour(mix(c.strip_lit_core, c.strip_lit, out))
-            });
-        }
+        Face::On => light(painter, rect, round, tokens),
         _ => {}
     }
     let ends = rect.left() + f32::from(round.nw)..=rect.right() - f32::from(round.ne);

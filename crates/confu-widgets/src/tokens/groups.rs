@@ -179,7 +179,6 @@ groups! {
         screen_key_on: Colour = "screen-key-on",
         screen_key_on_ink: Colour = "screen-key-on-ink",
         screen_key_on_line: Colour = "screen-key-on-line",
-        screen_key_rec: Colour = "screen-key-rec",
         screen_key_fixed: Colour = "screen-key-fixed",
         red_tile_line: Colour = "red-tile-line",
         strip_cut: Colour = "strip-cut",

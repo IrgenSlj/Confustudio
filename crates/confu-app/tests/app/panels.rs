@@ -110,9 +110,9 @@ fn the_instrument_key_is_icon_only_and_the_fx_key_matches_the_tabs_on_every_layo
 
 /// Play, Stop and Record set their glyphs as tall as the instrument key's
 /// on every layout, as the first version's image boxes were, and arming
-/// turns Record's glyph red at full strength; disarming takes it back.
+/// turns Record's dark on its light; disarming takes it back.
 #[test]
-fn the_transport_glyphs_match_the_instrument_key_and_record_turns_red() {
+fn the_transport_glyphs_match_the_instrument_key_and_record_lights() {
     let icons = Icons::built_in().expect("icons");
     for window in [vec2(390.0, 640.0), vec2(1440.0, 900.0)] {
         let mut d = Driver::sized(window);
@@ -136,26 +136,26 @@ fn the_transport_glyphs_match_the_instrument_key_and_record_turns_red() {
                 text.name()
             );
         }
-        let red = |c: Color32| u16::from(c.r()) > 2 * u16::from(c.g().max(c.b()).max(24));
+        let dark = |c: Color32| c.r().max(c.g()).max(c.b()) < 64;
         let glyph = |d: &Driver| {
             let (drawn, colours) = d.ink(Text::Record.name());
             let ink = *colours.last().expect("a glyph");
             (drawn, ink)
         };
         let record = Text::Record.name();
-        assert!(!red(glyph(&d).1), "red before it is armed");
+        assert!(!dark(glyph(&d).1), "dark before it is armed");
         let idle = glyph(&d).0;
         d.tap(record);
         d.frame(Vec::new());
         let (drawn, ink) = glyph(&d);
-        assert!(red(ink) && ink.a() == 255, "{ink:?}");
+        assert!(dark(ink) && ink.a() == 255, "{ink:?}");
         assert!(
             (drawn.height() - idle.height()).abs() < 0.5,
             "{drawn:?} {idle:?}"
         );
         d.tap(record);
         d.frame(Vec::new());
-        assert!(!red(glyph(&d).1), "red once disarmed");
+        assert!(!dark(glyph(&d).1), "dark once disarmed");
     }
 }
 

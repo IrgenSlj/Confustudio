@@ -286,24 +286,22 @@ fn key_paint(d: &Driver, text: Text) -> (Color32, Vec<Color32>) {
     (line, inside.map(|(x, y)| at(x, y)).collect())
 }
 
-/// A screen key that is on, or held, takes a grey line round itself and
-/// keeps its icon as it was. Record's line and icon go the same red. The
-/// player's keys are the groovebox's.
+/// A screen key that is on lights whole, like a black key, with a dark
+/// icon; held it takes a grey line and keeps its icon. The player's keys are
+/// the groovebox's.
 #[test]
-fn a_screen_key_that_is_on_has_a_grey_line_and_its_own_icon() {
+fn a_screen_key_that_is_on_is_lit_whole() {
     // Large enough for the line to have a solid middle.
     let mut d = Driver::sized(vec2(1600.0, 1600.0));
     let c = d.app.tokens().colours.clone();
-    let [grey, red] = [c.screen_key_on_line, c.screen_key_rec].map(colour);
-    let icons = |inside: &[Color32]| {
-        inside
-            .iter()
-            .filter(|&&p| p == colour(c.screen_icon))
-            .count()
-    };
+    let grey = colour(c.screen_key_on_line);
+    let count = |inside: &[Color32], of| inside.iter().filter(|&&p| p == colour(of)).count();
 
     let (off, stop) = key_paint(&d, Text::Stop);
-    assert!(off != grey && icons(&stop) > 20, "off: {off:?}");
+    assert!(
+        off != grey && count(&stop, c.screen_icon) > 20,
+        "off: {off:?}"
+    );
     let at = d.centre(Text::Stop.name());
     d.down(at);
     assert_eq!(key_paint(&d, Text::Stop), (grey, stop.clone()), "held");
@@ -311,30 +309,27 @@ fn a_screen_key_that_is_on_has_a_grey_line_and_its_own_icon() {
     d.frame(Vec::new());
     assert_eq!(key_paint(&d, Text::Stop), (off, stop), "let go");
 
+    let lit = |d: &Driver, key: Text| {
+        let (_, inside) = key_paint(d, key);
+        assert!(count(&inside, c.pad_ink) > 20, "{key:?}: a dark icon");
+        for old in [c.screen, c.screen_icon] {
+            assert_eq!(count(&inside, old), 0, "{key:?}: nothing of it at rest");
+        }
+    };
     d.tap(Text::Play.name());
     d.frame(Vec::new());
-    let (line, pause) = key_paint(&d, Text::Pause);
-    assert_eq!(line, grey, "playing");
-    assert!(icons(&pause) > 20, "its icon stays light");
-
-    let (_, record) = key_paint(&d, Text::Record);
+    lit(&d, Text::Pause);
+    let rest = key_paint(&d, Text::Record);
     d.tap(Text::Record.name());
     d.frame(Vec::new());
-    let (line, armed) = key_paint(&d, Text::Record);
-    assert_eq!(line, red, "armed");
-    let reddened: Vec<_> = (record.iter())
-        .map(|&p| if p == colour(c.screen_icon) { red } else { p })
-        .collect();
-    assert_eq!(armed, reddened, "the same icon, red");
+    lit(&d, Text::Record);
+    d.tap(Text::Record.name());
+    d.frame(Vec::new());
+    assert_eq!(key_paint(&d, Text::Record), rest, "let go of");
 
     d.tap("PLAYER");
     d.frame(Vec::new());
-    let (_, browse) = key_paint(&d, Text::BrowsePage);
     d.tap(Text::BrowsePage.name());
     d.frame(Vec::new());
-    assert_eq!(
-        key_paint(&d, Text::BrowsePage),
-        (grey, browse),
-        "the player"
-    );
+    lit(&d, Text::BrowsePage);
 }

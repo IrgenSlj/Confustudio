@@ -10,6 +10,7 @@ use egui::{Rect, Response, Sense, Stroke, Ui, WidgetInfo, vec2};
 
 use crate::action::{Action, Panels};
 use crate::asks::{pressed, tip};
+use crate::black;
 use crate::chassis::{Chassis, KEYS};
 
 /// A key's icon stands half its width tall, at most this.
@@ -17,10 +18,10 @@ const ICON_MOST: f32 = 56.0;
 const KEY_CORNER: u8 = 2;
 /// The keys' outer corners, at the column's ends, and the rest.
 const KEY_END: u8 = 6;
-/// The line round a key that is on.
+/// The line round a key that is held.
 const OUTLINE: f32 = 2.0;
 
-/// One of the screen's keys: its icon and name, outlined when `on`.
+/// One of the screen's keys: its icon and name, lit when `on`.
 pub(crate) struct Button<'a> {
     pub icon: &'a Icon,
     pub text: Text,
@@ -31,10 +32,9 @@ pub(crate) struct Button<'a> {
 /// A screen key's colours.
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) enum Tone {
-    /// The screen's black with a light icon.
+    /// The screen's black with a light icon; on, all of it is lit like a
+    /// black key.
     Glass,
-    /// Its icon and its line red while on: Record.
-    Record,
     /// Red with a light icon, on or not: the instrument key.
     Red,
 }
@@ -74,7 +74,7 @@ pub(crate) fn transport(
             Some(Input::Stop),
         ),
         (
-            key(&icons.record, Text::Record, armed, Tone::Record),
+            key(&icons.record, Text::Record, armed, Tone::Glass),
             Some(Input::Arm(!armed)),
         ),
         (
@@ -108,7 +108,7 @@ pub(crate) fn transport(
 }
 
 /// A transport key: a tile on the screen's own black with a light icon in
-/// its [`Tone`], and a grey line round the tile while held or on.
+/// its [`Tone`], lit whole while on, and a grey line round it while held.
 pub(crate) fn transport_key(
     ui: &mut Ui,
     rect: Rect,
@@ -133,15 +133,14 @@ pub(crate) fn transport_key(
     if !ui.is_rect_visible(rect) {
         return r;
     }
-    let lit = on || r.is_pointer_button_down_on();
+    let held = r.is_pointer_button_down_on();
     let painter = ui.painter();
-    let [line, ink] = tile(painter, rect, index, (tone, lit), tokens);
+    let ink = tile(painter, rect, index, (tone, on, held), tokens);
     let tall = ICON_MOST.min(0.49 * (rect.width() - 2.0));
     let view = icon.view;
     let size = vec2(tall * view.width() / view.height(), tall);
     let at = Rect::from_center_size(rect.center(), size);
-    let red = lit && tone == Tone::Record;
-    icon.paint(painter, at, if red { line } else { ink });
+    icon.paint(painter, at, ink);
     if r.has_focus() {
         let ring = Stroke::new(s.stroke_bold, colour(c.focus_led));
         painter.rect_stroke(rect.expand(3.0), corners(index), ring, StrokeKind::Outside);
@@ -169,29 +168,34 @@ fn corners(index: usize) -> CornerRadius {
     }
 }
 
-/// The screen's key `index` bare, with its thicker line when `lit`.
-/// Returns its line's colour and its icon's.
+/// The screen's key `index` bare: `on` it is lit, `held` its line is
+/// thicker. Returns its icon's colour.
 pub(crate) fn tile(
     painter: &egui::Painter,
     rect: Rect,
     index: usize,
-    (tone, lit): (Tone, bool),
+    (tone, on, held): (Tone, bool, bool),
     tokens: &Tokens,
-) -> [egui::Color32; 2] {
+) -> egui::Color32 {
     let c = &tokens.colours;
     let corners = corners(index);
+    if on && tone == Tone::Glass {
+        painter.rect_filled(rect, corners, colour(c.strip_lit));
+        black::light(painter, rect, corners, tokens);
+        return colour(c.pad_ink);
+    }
     let (face, edge, ink) = if tone == Tone::Red {
         (c.screen_key_fixed, c.red_tile_line, c.milk_50)
     } else {
         (c.screen, c.screen_tile_line, c.screen_icon)
     };
     painter.rect_filled(rect, corners, colour(face));
-    let (wide, line) = match (lit, tone) {
-        (false, _) => (1.0, edge),
-        (true, Tone::Record) => (OUTLINE, c.screen_key_rec),
-        (true, _) => (OUTLINE, c.screen_key_on_line),
+    // The instrument key keeps its red, and has the line while on.
+    let (wide, line) = match on || held {
+        false => (1.0, edge),
+        true => (OUTLINE, c.screen_key_on_line),
     };
     let line = Stroke::new(wide, colour(line));
     painter.rect_stroke(rect, corners, line, StrokeKind::Inside);
-    [line.color, colour(ink)]
+    colour(ink)
 }
