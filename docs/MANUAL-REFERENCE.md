@@ -268,7 +268,7 @@ song. Set **Rate** and **Depth**.
 
 ## The 16 drums
 
-A [kit on one track](MANUAL.md#a-kit-on-one-track) has these drums, made
+A [kit on one track](MANUAL-INSTRUMENTS.md#a-kit-on-one-track) has these drums, made
 here and not recorded. Play one and its knobs are on the sliders and in the
 instrument panel.
 

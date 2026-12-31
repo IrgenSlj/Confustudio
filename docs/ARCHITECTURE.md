@@ -433,14 +433,14 @@ mirror of the AccessKit tree.
 **D7 Strings table.** Tips, errors and manual text live in one table. A
 tip may link to a manual section that Short shows; the manual check holds
 it there.
-The manual has a [guide](MANUAL.md) and a [reference](MANUAL-REFERENCE.md)
-that Settings shows in two
-readings, Short and Full. In each `##` or `###` section the text before a
+The manual has a [guide](MANUAL.md), [the instruments](MANUAL-INSTRUMENTS.md)
+and a [reference](MANUAL-REFERENCE.md) that Settings shows in two readings,
+Short and Full. In each `##` or `###` section the text before a
 `<!-- more -->` line is in both; the rest is Full only. A section that
 starts with the marker is Full only, and a heading shows in Short when it
 or a child has short text. Links are `[text](#slug)` to GitHub-style
 heading slugs. `xtask check` keeps it sound: unique slugs, every link
-resolves, short text links only to sections Short shows, one marker per
+names the file with its section, short text links only to sections Short shows, one marker per
 section, and no code spans.
 
 **D8 Errors and recovery.**
