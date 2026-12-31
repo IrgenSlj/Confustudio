@@ -31,6 +31,7 @@ pub mod master;
 pub mod midi_out;
 pub mod mixer;
 pub mod mono;
+pub mod multiband;
 pub mod osc;
 pub mod overdrive;
 pub mod piano;
@@ -112,6 +113,7 @@ modules! {
     "clubstrip" clubstrip => clubstrip::ClubStrip::default();
     "clubreturn" clubreturn => clubreturn::ClubReturn::default();
     "autopan" autopan => autopan::Autopan::default();
+    "multiband" multiband => multiband::Multiband::default();
 }
 
 /// The sounds that come with the module `id`: a name, and the knobs that

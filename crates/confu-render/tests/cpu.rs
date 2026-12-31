@@ -35,6 +35,7 @@ const BUDGETS: &[(&str, f64)] = &[
     ("confu.lfo", 0.25),       // one value a block
     ("confu.group", 0.5),      // 0.02
     ("confu.compressor", 1.5), // 0.49, detector HPF, Auto and Mix on
+    ("confu.multiband", 3.0),  // 0.53, every band at work (2026-12-31)
     ("confu.eq", 2.0),         // 0.44, every band on, 48 dB cuts, six dynamic bands
     ("confu.overdrive", 6.0),  // 1.48, 4x loop with an ADAA clip (2026-12-10)
     ("confu.saturator", 8.0),  // 3.22, 4x tape RK2/RK4 at default drive (RK4 throughout: 5.5)
@@ -202,6 +203,10 @@ const WORST_PARAMS: &[(&str, &[(&str, f32)])] = &[
             ("suppress", 1.0),
             ("mix", 0.5),
         ],
+    ),
+    (
+        "confu.multiband",
+        &[("low", 1.0), ("mid", 0.8), ("high", 0.6)],
     ),
 ];
 

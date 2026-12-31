@@ -23,6 +23,12 @@ impl Crossover {
         self.high.reset();
     }
 
+    fn is_silent(&self) -> bool {
+        [&self.first, &self.low, &self.high]
+            .into_iter()
+            .all(Svf::is_silent)
+    }
+
     #[cfg_attr(target_arch = "wasm32", inline(never))]
     fn split(&mut self, sample: f32) -> [f32; 2] {
         let first = self.first.process(sample);
@@ -56,6 +62,11 @@ impl Isolator {
         self.low.reset();
         self.high.reset();
         self.align_low.reset();
+    }
+
+    /// Every filter is silent.
+    pub fn is_silent(&self) -> bool {
+        self.low.is_silent() && self.high.is_silent() && self.align_low.is_silent()
     }
 
     /// Return the aligned bands, in ascending frequency order.

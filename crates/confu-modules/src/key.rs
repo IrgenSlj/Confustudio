@@ -4,7 +4,7 @@
 
 use confu_sdk::{PortDescriptor, PortKind, ProcessContext};
 
-const fn port(id: &'static str, name: &'static str) -> PortDescriptor {
+pub(crate) const fn port(id: &'static str, name: &'static str) -> PortDescriptor {
     PortDescriptor {
         id,
         name,

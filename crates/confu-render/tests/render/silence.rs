@@ -39,6 +39,7 @@ const SLEEPERS: &[&str] = &[
     "confu.delay",
     "confu.eq",
     "confu.compressor",
+    "confu.multiband",
     "confu.ducker",
     "confu.ensemble",
     "confu.autopan",

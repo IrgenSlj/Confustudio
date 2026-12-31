@@ -3109,7 +3109,8 @@
             "confu.fuzz",
             "confu.ensemble",
             "confu.echo",
-            "confu.autopan"
+            "confu.autopan",
+            "confu.multiband"
           ]
         },
         "bypass": {
