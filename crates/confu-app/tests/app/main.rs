@@ -506,6 +506,15 @@ impl Driver {
         self.up(at);
     }
 
+    /// Brings the control named `label` in sight, as the keyboard's walk
+    /// to it does.
+    fn bring(&mut self, label: &str) {
+        self.assist(label, Action::Focus, None);
+        for _ in 0..3 {
+            self.frame(Vec::new());
+        }
+    }
+
     /// Drags from a control's centre by `dx` pixels, in steps.
     fn drag(&mut self, label: &str, dx: f32) {
         self.drag_by(label, vec2(dx, 0.0));
@@ -766,6 +775,7 @@ fn names(d: &Driver) -> Vec<String> {
 }
 
 mod acid;
+mod actions;
 mod automation;
 mod bay;
 mod curves;

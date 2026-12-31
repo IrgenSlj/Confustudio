@@ -5,9 +5,9 @@ use crate::action::{Action, Area};
 use crate::asks::Asks;
 use crate::bay::Shows;
 use crate::control::Held;
+use crate::instrument::Instrument;
 use crate::mixer;
 use crate::mode::{Cx, Finger, Mode};
-use crate::panel::{self};
 use crate::seq;
 use egui::{Rect, Ui};
 
@@ -38,7 +38,7 @@ pub struct Views {
     /// The screen's slider wheel.
     pub wheel: crate::sliders::Wheel,
     /// The instrument panel.
-    pub instrument: panel::Instrument,
+    pub instrument: Instrument,
     /// The effects rack.
     pub effects: crate::rack::Effects,
     /// The instrument and the pedals on the pads' place.

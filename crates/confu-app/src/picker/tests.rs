@@ -1,8 +1,8 @@
 //! Tests of the picker.
 
 use super::*;
+use crate::instrument::Instrument;
 use crate::mode::tests::Harness;
-use crate::panel::Instrument;
 use crate::pedal::tests::{SLACK, drawn, sides};
 use confu_json::Value;
 use confu_session::Actor;

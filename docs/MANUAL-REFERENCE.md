@@ -526,7 +526,9 @@ them, and the one you let go at loads. How the knobs look is yours too: Swap kno
 
 <!-- more -->
 
-Loading a preset is a single undo step. Presets are a library of yours,
+**Reset sound**, among the track's actions at the instrument panel's foot,
+takes the knobs on show back to where they started; on a kit that is the one
+drum. Loading a preset is a single undo step. Presets are a library of yours,
 not part of a song, and you can export and import them to share.
 
 ## Settings

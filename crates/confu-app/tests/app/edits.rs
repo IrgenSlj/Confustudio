@@ -150,7 +150,9 @@ fn the_colour_window_fits_the_screen() {
         d.focus_track("Bass");
         d.tap(Text::InstrumentKey.name());
         d.frame(Vec::new());
-        d.tap(&Text::TrackColourOf.with("Auto"));
+        let key = Text::TrackColourOf.with("Auto");
+        d.bring(&key);
+        d.tap(&key);
         d.frame(Vec::new());
         let screen = Rect::from_min_size(Pos2::ZERO, size);
         let whole = |d: &Driver, name: &str| {
@@ -162,6 +164,11 @@ fn the_colour_window_fits_the_screen() {
         for name in ["Maroon", "Petal", "Mulberry", "Rose", "Auto", "RGB"] {
             assert!(whole(&d, name), "{name} at {size:?}");
         }
+        // Where it has the room, it leaves its key in sight.
+        let edge = |name: &str| d.node(name).bounds().expect("bounds");
+        let (window, key) = (edge(Text::TrackColour.name()), edge(&key));
+        let clear = window.y1 <= key.y0 || window.y0 >= key.y1;
+        assert!(clear || size.y < 700.0, "{window:?} over {key:?}");
         d.tap("RGB");
         d.frame(Vec::new());
         let (shades, red, set) = (Text::Shades, Text::Red, Text::SetColour);

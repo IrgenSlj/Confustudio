@@ -207,7 +207,7 @@ notes stop. A pen works as a precise finger.
   keep, move or send, and **IMPORT** opens one in this
   song's place, one undo away. Files of every earlier version open; one
   from a newer version plays, and **BACK TO MY SONG** returns to yours.
-- **So is a track.** **Export track**, in the instrument panel, saves one
+- **So is a track.** **Export track**, at the instrument panel's foot, saves one
   with its sound and its pedals; **Import**, among the instruments you can
   add, puts it in any song.
 - **One tab has the song.** Open GB-1 in a second tab and the song goes on
@@ -466,7 +466,7 @@ makes a shuffle.
   BAR key, or hold Shift, to set every track at once. Steps past a shortened end are kept for when the
   track grows again.
 - **Transpose**: moves a whole track up to two octaves either way.
-- **FINE**, in the instrument panel, tunes a track up to 100 cents up or
+- **FINE**, at the instrument panel's foot, tunes a track up to 100 cents up or
   down: all the way to the next key. Drag it up or down; two taps put it
   back to 0. It is the track's own, so a new instrument keeps it. A note that
   sounds keeps its pitch; the next one has the new one. Drums, pads and gear

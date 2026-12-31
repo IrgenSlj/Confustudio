@@ -25,7 +25,7 @@ fn instruments_piano_plays_preserves_touch_controls() {
     edit(&mut d, "Bridge Coupling");
     edit(&mut d, "Felt Hardness");
     let scroll = |d: &mut Driver| {
-        d.wheel(pos2(270.0, 570.0), vec2(0.0, -690.0));
+        d.wheel(pos2(270.0, 486.0), vec2(0.0, -606.0));
         d.frame(Vec::new());
     };
     let close = Text::ClosePanel.name();

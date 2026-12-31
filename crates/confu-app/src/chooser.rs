@@ -339,8 +339,8 @@ fn paint(ui: &Ui, r: &Response, (shown, open): (&str, bool), tokens: &Tokens) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::instrument::Instrument;
     use crate::mode::tests::Harness;
-    use crate::panel::Instrument;
     use confu_modules::kit;
     use confu_session::{Actor, Select};
     use confu_song::{Command, TopologyEdit, descriptor};
@@ -489,7 +489,7 @@ mod tests {
         assert!(rows(&h).is_empty());
         // Elsewhere: it shuts, and the sound stays.
         assert!(tap(&mut h, &mut panel, at).is_empty() && !rows(&h).is_empty());
-        let away = pos2(at.x, 1900.0);
+        let away = pos2(at.x, 1400.0);
         assert!(tap(&mut h, &mut panel, away).is_empty() && rows(&h).is_empty());
         // The last row asks a name.
         tap(&mut h, &mut panel, at);

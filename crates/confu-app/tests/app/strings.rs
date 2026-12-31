@@ -62,8 +62,8 @@ fn instruments_a_sections_grip_stays_under_the_keys_above_it() {
     let top = d.node(&bar).bounds().expect("the sounds' bar").y1;
     let mut seen = 0;
     // The face goes up under the bar, a little at a time.
-    for _ in 0..30 {
-        d.wheel(pos2(270.0, 570.0), vec2(0.0, -20.0));
+    for _ in 0..40 {
+        d.wheel(pos2(270.0, 486.0), vec2(0.0, -20.0));
         d.frame(Vec::new());
         if d.shows(&grip) {
             seen += 1;
@@ -71,5 +71,5 @@ fn instruments_a_sections_grip_stays_under_the_keys_above_it() {
             assert!(at >= top, "the grip at {at}, over the bar's foot at {top}");
         }
     }
-    assert!((1..30).contains(&seen), "it went out of sight: {seen}");
+    assert!((1..40).contains(&seen), "it went out of sight: {seen}");
 }

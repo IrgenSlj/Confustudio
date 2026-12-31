@@ -9,7 +9,7 @@ use confu_widgets::strings::Text;
 use confu_widgets::style::colour;
 use confu_widgets::tokens::Tokens;
 use egui::accesskit::Role;
-use egui::{Align2, Id, Rect, Stroke, Ui, pos2, vec2};
+use egui::{Align2, Color32, Id, Painter, Pos2, Rect, Stroke, Ui, pos2, vec2};
 
 use crate::asks::Asks;
 use crate::banks::{self, Page};
@@ -235,11 +235,6 @@ pub fn show(
         if clip.intersects(frame) {
             let name = section.name.name();
             let head = pos2(at.x, top + head_tall / 2.0);
-            let font = fittings::words(HEAD_TYPE * u);
-            let words = section.head().to_uppercase();
-            let galley = painter.layout_no_wrap(words, font, ink);
-            let rule = head.x + galley.size().x + 8.0 * u;
-            painter.galley(pos2(head.x, head.y - galley.size().y / 2.0), galley, ink);
             let grip = Rect::from_min_size(
                 pos2(frame.right() - head_tall, top),
                 vec2(head_tall, head_tall),
@@ -249,10 +244,7 @@ pub fn show(
             } else {
                 frame.right()
             };
-            if rule < end {
-                let stroke = Stroke::new(u, ink.gamma_multiply(0.4));
-                painter.line_segment([pos2(rule, head.y), pos2(end, head.y)], stroke);
-            }
+            heading(&painter, section.head(), (head, end, u), ink);
             if sections.len() > 1 {
                 let heading = section.heading.name();
                 let label = Text::MoveSection.with(heading);
@@ -281,12 +273,30 @@ pub fn show(
     moved
 }
 
+/// The heading `words` from `at`, middle left, with a rule on to `end`, `u`
+/// points a unit.
+pub(crate) fn heading(
+    painter: &Painter,
+    words: &str,
+    (at, end, u): (Pos2, f32, f32),
+    ink: Color32,
+) {
+    let font = fittings::words(HEAD_TYPE * u);
+    let galley = painter.layout_no_wrap(words.to_uppercase(), font, ink);
+    let rule = at.x + galley.size().x + 8.0 * u;
+    painter.galley(at - vec2(0.0, galley.size().y / 2.0), galley, ink);
+    if rule < end {
+        let stroke = Stroke::new(u, ink.gamma_multiply(0.4));
+        painter.line_segment([pos2(rule, at.y), pos2(end, at.y)], stroke);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::action::Action;
+    use crate::instrument::Instrument;
     use crate::mode::tests::Harness;
-    use crate::panel::Instrument;
     use crate::settings::Settings;
     use confu_session::{Actor, Select};
     use confu_song::{Command, TopologyEdit};

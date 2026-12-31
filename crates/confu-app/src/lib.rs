@@ -31,6 +31,7 @@ mod fonts;
 mod foot;
 mod functions;
 mod hues;
+mod instrument;
 pub mod keys;
 mod kit;
 pub mod link;

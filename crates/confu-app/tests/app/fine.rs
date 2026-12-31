@@ -61,6 +61,7 @@ fn two_taps_put_it_back_to_nought() {
         let to = Some(ActionData::NumericValue(20.0));
         d.assist(fine, Action::SetValue, to);
         d.frame(Vec::new());
+        d.bring(fine);
         let at = d.centre(fine);
         for tap in 1..=2 {
             assert_eq!(cents(&d, "Bass"), 20.0, "before tap {tap}");
@@ -90,6 +91,7 @@ fn fine_tuning_stops_a_whole_key_off_and_drums_have_none() {
 #[test]
 fn a_finger_on_a_phone_turns_it_as_far_as_its_own_way() {
     let mut d = open_in("Bass", vec2(390.0, 844.0));
+    d.bring(Text::TrackFine.name());
     let at = d.centre(Text::TrackFine.name());
     d.fingers(&[(1, Phase::Down, at)]);
     d.fingers(&[(1, Phase::Move, at + vec2(0.0, -30.0))]);

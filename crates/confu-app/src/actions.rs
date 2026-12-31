@@ -1,30 +1,43 @@
-//! The track's actions in the instrument panel, as the first version had
-//! them: its name to type, its colour key ([`Picker`]) and Delete track,
-//! which asks once more before it goes. Each is one undo step, and undo
-//! gives a deleted track back as it was: its place, its steps in every
-//! pattern, its voice.
+//! The track's actions at the foot of the instrument panel, under their
+//! heading as the first version had them: its name to type and its colour
+//! key ([`Picker`]), another instrument, export, the sound's reset and the
+//! fine tuning, and last, a row to itself, Delete track, which asks once
+//! more before it goes. Each is one undo step, and undo gives a deleted
+//! track back as it was: its place, its steps in every pattern, its voice.
 
 use confu_song::{BlockId, Command, Project, TRACK_NAME, Track};
 use confu_widgets::strings::Text;
 use confu_widgets::style::colour;
 use confu_widgets::tokens::{Rgba, Tokens};
+use egui::accesskit::Role;
 use egui::epaint::StrokeKind;
 use egui::text_edit::TextEditState;
 use egui::text_selection::CCursorRange;
 use egui::{Align2, FontId, Id, Key, Rect, Sense, Stroke, TextEdit, Ui, WidgetInfo, pos2, vec2};
 
 use crate::action::Action;
-use crate::action::{Press, Sheet};
+use crate::action::{Ask, Press, Sheet};
 use crate::asks::Asks;
 use crate::clear::Target;
 use crate::colour::Picker;
+use crate::node::node;
+use crate::plain;
 use crate::room::INSIDE;
 
-/// The name field's and the colour key's widths, and the gap between, in a
-/// row [`INSIDE`] wide.
-const NAME: f32 = 100.0;
-const KEY: f32 = 92.0;
+/// The gap between two keys of a row, in a row [`INSIDE`] wide.
 const GAP: f32 = 8.0;
+/// The heading's height, in rows, and the rows of keys under it.
+const HEAD: f32 = 0.65;
+const ROWS: f32 = 4.0;
+
+/// What the panel has to do for a frame of the actions.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Came {
+    /// Replace instrument was pressed.
+    Replace,
+    /// The keyboard's focus went to one that is not in sight.
+    Unseen,
+}
 
 /// The track's actions, and what they hold between frames.
 #[derive(Default)]
@@ -37,6 +50,8 @@ pub struct Actions {
     pressed: Option<(BlockId, Press)>,
     /// The colour key and its window.
     colour: Picker,
+    /// Whether the whole block was in sight when it was last drawn.
+    in_sight: bool,
 }
 
 impl Actions {
@@ -57,24 +72,35 @@ impl Actions {
         }
     }
 
-    /// Presses an action of `track`, as the row next shows. A delete asked
+    /// Presses an action of `track`, as the block next shows. A delete asked
     /// that was not `seen` asks again.
     pub fn press(&mut self, track: BlockId, press: Press, seen: bool) {
-        if !seen {
+        if !seen || !self.in_sight {
             self.deleting = None;
         }
         self.pressed = Some((track, press));
     }
 
-    /// The actions for `track` in the row `row`, the window's room `room`.
+    /// Whether a press waits for the block, which has to come in sight.
+    pub fn waits(&self) -> bool {
+        self.pressed.is_some()
+    }
+
+    /// How tall the block is.
+    pub fn tall(tokens: &Tokens) -> f32 {
+        (HEAD + ROWS) * tokens.sizes.touch_min
+    }
+
+    /// The block for `track`, whose sound `reset` takes back, in `under`,
+    /// seen through `well`.
     pub fn show(
         &mut self,
         ui: &mut Ui,
-        (row, room): (Rect, Rect),
-        (project, track): (&Project, &Track),
+        (under, well): (Rect, Rect),
+        (project, track, reset): (&Project, &Track, Option<Command>),
         tokens: &Tokens,
         asks: &mut Asks,
-    ) {
+    ) -> Option<Came> {
         // The pass that only measures a panel as it opens is hidden, and
         // nothing hidden keeps the keyboard: the press waits for the next.
         let pressed = (self.pressed.take_if(|_| !ui.is_sizing_pass()))
@@ -83,17 +109,63 @@ impl Actions {
         if pressed == Some(Press::Rename) {
             self.name.take(ui, name_id(), (track.seq, &track.name));
         }
-        let u = row.width() / INSIDE;
-        let name = Rect::from_min_size(row.min, vec2(NAME * u, row.height()));
-        self.name(ui, name, track, tokens, asks);
-        let key = Rect::from_min_size(
-            pos2(name.right() + GAP * u, row.top()),
-            vec2(KEY * u, row.height()),
-        );
-        self.colour.show(ui, (key, room), track, tokens, asks);
-        let delete = Rect::from_min_max(pos2(key.right() + GAP * u, row.top()), row.max);
-        let pressed = pressed == Some(Press::Delete);
-        self.delete(ui, (delete, pressed), (project, track), tokens, asks);
+        let title = Text::TrackActions.name();
+        let ui = &mut node(ui, under, title, (Role::Group, title));
+        ui.shrink_clip_rect(well);
+        let (tall, u) = (tokens.sizes.touch_min, under.width() / INSIDE);
+        let head = pos2(under.left(), under.top() + HEAD / 2.0 * tall);
+        let ink = colour(tokens.colours.ink);
+        plain::heading(ui.painter(), title, (head, under.right(), u), ink);
+        let row = |n: f32| {
+            let top = under.top() + (HEAD + n) * tall;
+            Rect::from_min_size(pos2(under.left(), top), vec2(under.width(), tall))
+        };
+        let gap = GAP * u;
+        let halves = |n: f32| {
+            let (left, right) = row(n).split_left_right_at_fraction(0.5);
+            (
+                left.with_max_x(left.right() - gap / 2.0),
+                right.with_min_x(right.left() + gap / 2.0),
+            )
+        };
+
+        let (left, right) = halves(0.0);
+        self.name(ui, left, track, tokens, asks);
+        let room = ui.ctx().content_rect();
+        (self.colour).show(ui, (right, room), track, tokens, asks);
+
+        let (left, right) = halves(1.0);
+        let words = ("replace instrument", Text::ReplaceInstrument.name());
+        let replace = key(ui, left, words, (true, false), tokens).clicked();
+        let words = ("export track", Text::ExportTrack.name());
+        if key(ui, right, words, (true, false), tokens).clicked() {
+            let ask = Ask::SaveSong(Some(track.seq));
+            asks.actions.push(Action::Page(ask));
+        }
+
+        let (mut left, right) = halves(2.0);
+        if track.tunes() {
+            let inside = right.shrink2(vec2(0.0, tokens.sizes.space_1));
+            crate::tune::fine(ui, inside, track, tokens, asks);
+        } else {
+            left = row(2.0);
+        }
+        let words = ("reset sound", Text::ResetSound.name());
+        let sounds = key(ui, left, words, (reset.is_some(), false), tokens);
+        if sounds.clicked() {
+            asks.actions.extend(reset.map(Action::Load));
+        }
+
+        let place = (row(3.0), pressed == Some(Press::Delete));
+        self.delete(ui, place, (project, track), tokens, asks);
+        self.in_sight = well.expand(1.0).contains_rect(under);
+        if replace {
+            return Some(Came::Replace);
+        }
+        let focus = ui.memory(|m| m.focused());
+        let focus = focus.and_then(|id| ui.ctx().read_response(id));
+        let walked = focus.is_some_and(|r| r.gained_focus() && under.contains_rect(r.rect));
+        (walked && !self.in_sight).then_some(Came::Unseen)
     }
 
     /// The name field: what is typed there renames the track.
@@ -134,7 +206,7 @@ impl Actions {
             ui,
             rect,
             ("delete track", text.name()),
-            (enabled, asking),
+            (enabled, enabled),
             tokens,
         );
         if !enabled || !(pressed || r.clicked()) {
@@ -224,7 +296,7 @@ fn name_id() -> Id {
 }
 
 /// A key with words on it, `id` and `words`, filling `rect` less its
-/// margins; red while it asks to confirm. Its response.
+/// margins; red where it deletes. Its response.
 pub fn key(
     ui: &Ui,
     rect: Rect,
@@ -240,13 +312,13 @@ pub fn sign(
     ui: &Ui,
     rect: Rect,
     (id, words, name): (Id, &str, &str),
-    (enabled, asking): (bool, bool),
+    (enabled, red): (bool, bool),
     tokens: &Tokens,
 ) -> egui::Response {
     let c = &tokens.colours;
     let r = ui.interact(rect, id, Sense::click());
     r.widget_info(|| WidgetInfo::labeled(egui::Role::Button, enabled, name));
-    let look = if asking {
+    let look = if red {
         (c.led_red, c.milk_50)
     } else {
         (c.raised, if enabled { c.ink } else { c.ink_muted })

@@ -9,8 +9,6 @@
 //! or up to the side keys, one at a time. A veil over the rest holds the
 //! device still until a tap on it or Escape shuts the drawer.
 
-use confu_session::Select;
-use confu_song::{Block, BlockId, descriptor};
 use confu_widgets::paint;
 use confu_widgets::strings::Text;
 use confu_widgets::style::{colour, round};
@@ -20,26 +18,16 @@ use egui::epaint::{CornerRadius, StrokeKind};
 use egui::text::LayoutJob;
 use egui::{FontFamily, Id, Rect, Sense, Stroke, Ui, UiBuilder, WidgetInfo, pos2, vec2};
 
+use crate::action::Action;
 use crate::action::Area;
 use crate::action::Panels;
-use crate::action::Press;
-use crate::action::{Action, Ask};
-use crate::actions::{self, Actions};
 use crate::asks::{Asks, tip};
 use crate::bar::word;
 use crate::chains;
-use crate::chooser::{Chooser, Form};
-use crate::control::{Held, Locks, Param};
-use crate::cuts::Cuts;
-use crate::face;
+use crate::control::Held;
 use crate::mode::{Cx, Mode};
-use crate::order;
-use crate::picker::{self, Picker};
-use crate::plain;
 use crate::product::Product;
-use crate::room::{INSET, INSIDE, Roll, WIDTH};
-use crate::seq::Focus;
-use crate::sound;
+use crate::room::{INSET, WIDTH};
 use crate::stage::OUTBOARD;
 use crate::view::Bench;
 use crate::views::Views;
@@ -50,12 +38,6 @@ const GAP: f32 = 60.0;
 const MARGIN: f32 = 16.0;
 /// The header's height.
 const HEAD: f32 = 56.0;
-/// The fine tuning's width in a row that wide, and Replace instrument's
-/// beside it.
-const FINE: f32 = 50.0;
-const REPLACE: f32 = 152.0;
-/// The board kept under a scrolled content's end.
-const END: f32 = 16.0;
 /// The close key's icon.
 const CROSS: f32 = 16.0;
 /// A drawer's width, in window pixels.
@@ -417,274 +399,4 @@ fn head(
     // On the release, not the press: a press would shut the panel under
     // the finger, and its release, landing elsewhere, take the focus.
     r.clicked()
-}
-
-/// The focused track's instrument: Replace instrument, its actions, then
-/// its face or plain sections, which the wheel or a finger scrolls.
-#[derive(Default)]
-pub struct Instrument {
-    /// The track's name, colour and delete.
-    actions: Actions,
-    /// How far the face is scrolled.
-    roll: Roll,
-    /// The machine picker, while it shows in place of the rest.
-    picker: Picker,
-    /// The sound presets.
-    presets: Chooser,
-    /// The selected step whose removable locks are shown.
-    remove_lock: Option<Held>,
-}
-
-impl Instrument {
-    /// Whether Escape is the panel's own, not the key to shut it.
-    pub fn hold_escape(&self) -> bool {
-        self.actions.hold_escape() || self.picker.is_open() || self.presets.hold_escape()
-    }
-
-    /// The bar of the sound presets.
-    #[cfg(test)]
-    pub(crate) fn presets(&self) -> &Chooser {
-        &self.presets
-    }
-
-    /// Shows the machine picker, scrolled to its top.
-    pub fn pick(&mut self) {
-        self.picker.open();
-        self.roll = Roll::default();
-    }
-
-    /// Presses an action of `track` from the keyboard, as the panel next
-    /// shows. A delete asked out of sight, with the panel not `shown` or
-    /// the picker over it, asks again.
-    pub fn press(&mut self, track: BlockId, press: Press, shown: bool) {
-        let seen = shown && !self.picker.is_open();
-        self.picker = Picker::default();
-        self.actions.press(track, press, seen);
-    }
-}
-
-impl Mode for Instrument {
-    fn show(&mut self, cx: &Cx, ui: &mut Ui, rect: Rect, asks: &mut Asks) {
-        self.draw(cx, ui, rect, asks);
-        self.roll.settle(ui);
-    }
-}
-
-impl Instrument {
-    fn draw(&mut self, cx: &Cx, ui: &mut Ui, rect: Rect, asks: &mut Asks) {
-        let project = cx.session.project();
-        let focus = Focus::of(cx.session);
-        let track = focus.as_ref().map(|f| f.track);
-        if self.picker.is_open() {
-            if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
-                self.picker.escape();
-            }
-            let well = rect.shrink2(vec2(0.0, cx.tokens.sizes.space_3));
-            let u = well.width() / picker::WIDTH;
-            let tall = self.picker.height(project, track);
-            let scroll = self.roll.roll(ui, well, (tall + END, u), asks);
-            let at = pos2(well.left(), well.top() - scroll * u);
-            let look = (cx.tokens, cx.icons);
-            self.picker
-                .show(ui, (at, u, well), (project, track), look, asks);
-            if !self.picker.is_open() {
-                self.roll = Roll::default();
-            }
-            return;
-        }
-        let Some(focus) = focus else {
-            return;
-        };
-        let topology = project.topology();
-        let Some(voice) = topology.voice(focus.track.target) else {
-            return;
-        };
-        let s = &cx.tokens.sizes;
-        let top = Rect::from_min_size(
-            pos2(rect.left(), rect.top() + s.space_3),
-            vec2(rect.width(), s.touch_min),
-        );
-        let mut keys = top;
-        let mut wide = (rect.width() - s.space_2) / 2.0;
-        if focus.track.tunes() {
-            let u = rect.width() / INSIDE;
-            let fine = top.with_min_x(top.right() - FINE * u);
-            let inside = fine.shrink2(vec2(0.0, s.space_1));
-            crate::tune::fine(ui, inside, focus.track, cx.tokens, asks);
-            keys.max.x = fine.left() - s.space_2;
-            wide = REPLACE * u;
-        }
-        let replace = keys.with_max_x(keys.left() + wide);
-        let export = keys.with_min_x(replace.right() + s.space_2);
-        let words = ("export track", Text::ExportTrack.name());
-        if actions::key(ui, export, words, (true, false), cx.tokens).clicked() {
-            let ask = Ask::SaveSong(Some(focus.track.seq));
-            asks.actions.push(Action::Page(ask));
-        }
-        let words = ("replace instrument", Text::ReplaceInstrument.name());
-        if actions::key(ui, replace, words, (true, false), cx.tokens).clicked() {
-            self.picker.replace();
-            self.roll = Roll::default();
-            return;
-        }
-        let row = Rect::from_min_size(
-            pos2(rect.left(), replace.bottom()),
-            vec2(rect.width(), s.touch_min),
-        );
-        if ui.input(|i| i.key_pressed(egui::Key::Escape)) && !self.presets.escape() {
-            self.actions.escape();
-        }
-        let room = ui.ctx().content_rect();
-        (self.actions).show(ui, (row, room), (project, focus.track), cx.tokens, asks);
-        let block = &voice.instrument;
-        let bar = row.translate(vec2(0.0, s.touch_min));
-        let look = (project, block, focus.track.name.as_str());
-        self.presets.only(&[block.id]);
-        let place = (bar, room, Form::Whole);
-        (self.presets).show(ui, place, look, (cx.settings, cx.tokens), asks);
-        let mut top = bar.bottom();
-        if sound::plays(block.module) {
-            let row = bar.translate(vec2(0.0, s.touch_min));
-            sound::show(ui, row, (project, block.id, cx.mic), cx.tokens, asks);
-            top = row.bottom();
-            if let Some(cuts) = Cuts::of(project, focus.track, cx.modes) {
-                let rows = row.size() * vec2(1.0, sound::CUT_ROWS);
-                let rows = Rect::from_min_size(row.left_bottom(), rows);
-                sound::cuts(ui, rows, &cuts, cx, asks);
-                top = rows.bottom();
-            } else if project.sound_of(block.id).is_none() {
-                let rows = row.size() * vec2(1.0, sound::kit_rows());
-                let rows = Rect::from_min_size(row.left_bottom(), rows);
-                sound::kits(ui, rows, block.id, cx.tokens, asks);
-                top = rows.bottom();
-            }
-        } else if block.module == confu_modules::kit::DESCRIPTOR.id {
-            let row = bar.translate(vec2(0.0, s.touch_min));
-            sound::sample_kit(ui, row, focus.track.seq, cx.tokens, asks);
-            top = row.bottom();
-        }
-        let well = Rect::from_min_max(pos2(rect.left(), top + s.space_3), rect.max);
-        let Some(face) = face::face(block.module) else {
-            let order = cx.settings.order(block.module);
-            let mut sections = order::ordered(
-                plain::sections(project, &cx.modes.sounding(focus.track)),
-                |s| s.id,
-                order,
-            );
-            for knob in sections.iter_mut().flat_map(|s| &mut s.knobs) {
-                *knob = knob.within(cx.scene);
-            }
-            let inside = well.shrink2(vec2(s.space_3, 0.0));
-            let tall = plain::height(&sections, inside.width());
-            let scroll = self.roll.roll(ui, well, (tall + END, 1.0), asks);
-            let at = pos2(inside.left(), inside.top() + s.space_3 - scroll);
-            let draw = (at, inside.width(), well);
-            let machine = descriptor(block.module).map_or(block.module, |d| d.name);
-            let look = (project, machine, &sections[..]);
-            if let Some(order) = plain::show(ui, draw, look, cx.tokens, asks) {
-                let mut settings = cx.settings.clone();
-                settings.orders.insert(block.module.to_owned(), order);
-                asks.actions.push(Action::Settings(settings));
-            }
-            return;
-        };
-        self.remove_lock = self.remove_lock.filter(|&step| Some(step) == cx.held);
-        let well = cx.held.map_or(well, |held| {
-            step_controls(ui, well, (cx, block, held), &mut self.remove_lock, asks)
-        });
-        let u = well.width() / face::WIDTH;
-        let scroll = self.roll.roll(ui, well, (face.height + END, u), asks);
-        let at = pos2(well.left(), well.top() - scroll * u);
-        let order = cx.settings.order(block.module);
-        let light = crate::seq::light(focus.track, cx.tokens)[1];
-        let look = (project, block, face);
-        if let Some(order) = face::show(
-            ui,
-            (at, u, well),
-            look,
-            (order, cx.locks(), light),
-            cx.tokens,
-            asks,
-        ) {
-            let mut settings = cx.settings.clone();
-            settings.orders.insert(block.module.to_owned(), order);
-            asks.actions.push(Action::Settings(settings));
-        }
-    }
-}
-
-/// Keeps the step-edit actions visible while its instrument face scrolls.
-fn step_controls(
-    ui: &mut Ui,
-    well: Rect,
-    (cx, block, held): (&Cx<'_>, &Block, Held),
-    remove_lock: &mut Option<Held>,
-    asks: &mut Asks,
-) -> Rect {
-    let tokens = cx.tokens;
-    let s = &tokens.sizes;
-    let project = cx.session.project();
-    let done = Rect::from_min_size(
-        pos2(well.right() - 2.0 * s.touch_min, well.top()),
-        vec2(2.0 * s.touch_min, s.touch_min),
-    );
-    if crate::asks::pressed(
-        ui,
-        &actions::key(
-            ui,
-            done,
-            ("step edit done", Text::Done.name()),
-            (true, false),
-            tokens,
-        ),
-    ) {
-        asks.actions.push(Action::Select(Select::Unpick));
-        *remove_lock = None;
-    }
-    let menu = Rect::from_min_max(well.min, pos2(done.left() - s.space_2, done.bottom()));
-    let step = project
-        .sequence(held.track, held.pattern)
-        .and_then(|sequence| sequence.steps[held.step].as_ref());
-    let enabled = step.is_some_and(|step| !step.locks.is_empty());
-    let open = *remove_lock == Some(held);
-    let key = actions::key(
-        ui,
-        menu,
-        ("step locks", Text::RemoveStepLock.name()),
-        (enabled, false),
-        tokens,
-    );
-    if enabled && crate::asks::pressed(ui, &key) {
-        *remove_lock = (!open).then_some(held);
-    }
-    let mut bottom = done.bottom();
-    if *remove_lock == Some(held) {
-        let width = (well.width() - s.space_2) / 2.0;
-        let locked = step.into_iter().flat_map(|step| &step.locks);
-        for (index, (id, _)) in locked.enumerate() {
-            let Some(param) = Param::of(project, block.id, id) else {
-                continue;
-            };
-            let x = well.left() + (index % 2) as f32 * (width + s.space_2);
-            let y = done.bottom() + (index / 2) as f32 * s.touch_min;
-            let choice = Rect::from_min_size(pos2(x, y), vec2(width, s.touch_min));
-            bottom = choice.bottom();
-            let name = param.descriptor.name;
-            let key = actions::key(ui, choice, (id, name), (true, false), tokens);
-            key.widget_info(|| {
-                WidgetInfo::labeled(egui::Role::Button, true, Text::RemoveStepLockOf.with(name))
-            });
-            if crate::asks::pressed(ui, &key) {
-                asks.actions.push(Action::Edit(
-                    Param {
-                        lock: Some(Locks::Step(held)),
-                        ..param
-                    }
-                    .unset(),
-                ));
-                *remove_lock = None;
-            }
-        }
-    }
-    Rect::from_min_max(pos2(well.left(), bottom + s.space_3), well.max)
 }

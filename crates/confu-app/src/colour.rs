@@ -108,7 +108,10 @@ impl Picker {
         let size = vec2(SHADES as f32, rows as f32) * step + Vec2::splat(2.0 * PAD - GAP);
         // A low screen has it smaller, and higher than the key's foot.
         let fit = (room.size() / size).min_elem().min(asks.point);
-        let least = pos2(key.left(), key.bottom() + BELOW).min(room.max - size * fit);
+        // Over the key where only there is room.
+        let (under, over) = (key.bottom() + BELOW, key.top() - BELOW - size.y * fit);
+        let low = under + size.y * fit > room.bottom() && over >= room.top();
+        let least = pos2(key.left(), if low { over } else { under }).min(room.max - size * fit);
         let window = Rect::from_min_size(least.max(room.min), size * fit);
         // A tap outside the window and its key shuts it.
         let outside = ui.input(|i| {

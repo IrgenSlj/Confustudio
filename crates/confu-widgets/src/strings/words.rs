@@ -226,6 +226,8 @@ strings! {
     ConfirmDelete: "Confirm delete";
     ReplaceInstrument: "Replace instrument";
     ExportTrack: "Export track";
+    TrackActions: "Track actions";
+    ResetSound: "Reset sound";
     LoadSound: "Load sound";
     Mic: "Mic";
     MicTip: "Record the microphone";
