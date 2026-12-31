@@ -133,7 +133,7 @@ fn unreached(built: &[u8], module: &Module, shut: &BTreeSet<usize>) -> Result<BT
     let mut next: Vec<usize> = module.roots.iter().map(|i| *i as usize).collect();
     while let Some(i) = next.pop() {
         if !shut.contains(&i) && idle.remove(&i) {
-            next.extend(calls[i].iter().map(|c| *c as usize));
+            next.extend(calls[i].iter().map(|(c, _)| *c as usize));
         }
     }
     Ok(idle)

@@ -12,6 +12,7 @@ mod ledger;
 mod manual;
 mod mutants;
 mod oracle;
+mod order;
 mod realtime;
 use confu_assets::sha256;
 mod size;

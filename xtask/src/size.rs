@@ -353,7 +353,7 @@ fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
 }
 
 /// The bytes' length gzipped at level 6, as the site serves them.
-fn gzip(bytes: &[u8]) -> Result<usize> {
+pub fn gzip(bytes: &[u8]) -> Result<usize> {
     let mut child = Command::new("gzip")
         .args(["-6", "-n", "-c"])
         .stdin(Stdio::piped())

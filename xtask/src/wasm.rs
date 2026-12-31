@@ -7,11 +7,12 @@ use std::collections::BTreeSet;
 use std::ops::Range;
 
 pub const IMPORT_SECTION: u8 = 2;
+pub const FUNCTION_SECTION: u8 = 3;
 pub const EXPORT_SECTION: u8 = 7;
 const CUSTOM_SECTION: u8 = 0;
-const START_SECTION: u8 = 8;
-const ELEMENT_SECTION: u8 = 9;
-const CODE_SECTION: u8 = 10;
+pub const START_SECTION: u8 = 8;
+pub const ELEMENT_SECTION: u8 = 9;
+pub const CODE_SECTION: u8 = 10;
 const DATA_SECTION: u8 = 11;
 /// The `name` section's subsection of function names.
 const FUNCTION_NAMES: u8 = 1;
@@ -163,7 +164,7 @@ impl Module {
 const UNREACHABLE: [u8; 3] = [0, 0x00, 0x0B];
 
 /// Writes `n` as an unsigned LEB128 number.
-fn leb(mut n: usize, out: &mut Vec<u8>) {
+pub fn leb(mut n: usize, out: &mut Vec<u8>) {
     loop {
         let byte = (n & 0x7f) as u8;
         n >>= 7;
@@ -181,8 +182,9 @@ pub struct Uses {
     /// Every constant that could be an address: each `i32.const` and each
     /// memory access's offset.
     pub addresses: Vec<u32>,
-    /// The functions it calls or takes a reference to, by index.
-    pub calls: Vec<u32>,
+    /// The functions it calls or takes a reference to, by index, and where
+    /// that number stands in the module.
+    pub calls: Vec<(u32, Range<usize>)>,
 }
 
 /// Reads the function `body` for what it names.
@@ -208,7 +210,11 @@ pub fn uses(bytes: &[u8], body: Range<usize>) -> Result<Uses> {
                     r.sleb()?;
                 }
             }
-            0x10 | 0x12 | 0xD2 => out.calls.push(r.leb()?),
+            0x10 | 0x12 | 0xD2 => {
+                let start = r.at;
+                let callee = r.leb()?;
+                out.calls.push((callee, start..r.at));
+            }
             0x0C | 0x0D | 0x20..=0x26 | 0x3F | 0x40 => {
                 r.leb()?;
             }
@@ -274,7 +280,7 @@ pub struct Reader<'a> {
 }
 
 impl<'a> Reader<'a> {
-    fn take(&mut self, len: usize) -> Result<&'a [u8]> {
+    pub fn take(&mut self, len: usize) -> Result<&'a [u8]> {
         let end = self
             .at
             .checked_add(len)
@@ -285,7 +291,7 @@ impl<'a> Reader<'a> {
         Ok(part)
     }
 
-    fn byte(&mut self) -> Result<u8> {
+    pub fn byte(&mut self) -> Result<u8> {
         Ok(self.take(1)?[0])
     }
 
@@ -328,13 +334,13 @@ impl<'a> Reader<'a> {
         }
     }
 
-    fn name(&mut self) -> Result<String> {
+    pub fn name(&mut self) -> Result<String> {
         let len = self.leb()? as usize;
         String::from_utf8(self.take(len)?.to_vec()).map_err(|_| "a name is not UTF-8".into())
     }
 
     /// A data segment's offset: one `i32.const` and `end`.
-    fn constant(&mut self) -> Result<u32> {
+    pub fn constant(&mut self) -> Result<u32> {
         let op = self.byte()?;
         let value = self.sleb()?;
         if op != 0x41 || self.byte()? != 0x0B {

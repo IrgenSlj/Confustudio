@@ -188,12 +188,14 @@ pub fn ready() -> Result<PathBuf> {
 /// Builds the site, then says where each module's bytes come from.
 fn weigh() -> Result {
     let root = root();
-    build(For::Site)?;
+    let site = build(For::Site)?;
     let fonts = crate::size::fonts(&root.join("assets/fonts"))?;
     for m in MODULES {
         let built = read(&built(&root, For::Site, m))?;
         let idle = idle(&root, For::Site, m, &built, &Module::parse(&built)?)?;
         crate::size::report(m.file, &built, &idle, &fonts)?;
+        let ordered = read(&site.join(m.file))?;
+        println!("  put in order: {} gzipped", crate::size::gzip(&ordered)?);
     }
     Ok(())
 }
@@ -325,7 +327,10 @@ fn build(what: For) -> Result<PathBuf> {
         let built = read(&built(&root, what, m))?;
         let module = Module::parse(&built)?;
         let idle = idle(&root, what, m, &built, &module)?;
-        let bytes = module.served(&built, &idle);
+        let mut bytes = module.served(&built, &idle);
+        if what != For::Draft {
+            bytes = crate::order::packed(&bytes)?;
+        }
         audit(m, &bytes)?;
         if what != For::Draft {
             size(&root, m, bytes.len(), what == For::Record)?;
