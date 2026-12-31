@@ -31,16 +31,20 @@ const MIDDLE_TOP: f32 = UNDER_FOOT + GAP;
 const STRIP_TOP: f32 = DEVICE.y - PAD[2] - STRIP;
 /// The middle at the design height.
 pub(crate) const MIDDLE: Vec2 = vec2(DEVICE.x - 2.0 * PAD[1], STRIP_TOP - STRIP_GAP - MIDDLE_TOP);
-/// How much taller than its design a device grows, at most: until the
-/// groovebox's pads are square, the last of its keys to be.
+/// How much taller than its design a device grows, at most: the height that
+/// squares every key of the groovebox, of which the pads take what the strip
+/// leaves.
 pub const REACH: f32 = GAP_GROWS + STRIP_SQUARES + SCREEN_SQUARES + PADS_SQUARE;
 /// How much taller the screen grows for its transport keys to come out
-/// square, and the strip for its track keys.
+/// square.
 const SCREEN_SQUARES: f32 = {
     let n = KEYS as f32;
     n * (TRANSPORT - 1.0 - 2.0 * KEYS_GAP) + (n + 1.0) * KEYS_GAP - SCREEN
 };
+/// How much taller the strip would be with square track keys. It grows half
+/// of that: more would weigh on the device's foot.
 const STRIP_SQUARES: f32 = strip::width(MIDDLE.x) + 2.0 * SPACE - STRIP;
+const STRIP_GROWS: f32 = STRIP_SQUARES / 2.0;
 /// How much taller the middle grows for its pads to come out square.
 const PADS_SQUARE: f32 = crate::pads::squares(MIDDLE.x) - MIDDLE.y;
 /// The gap above the strip grows only to the margin beside it.
@@ -55,18 +59,18 @@ pub struct Shares {
     pub pads: f32,
     /// The gap above the strip.
     pub gap: f32,
-    /// The strip, up to square track keys.
+    /// The strip, half the way to square track keys.
     pub strip: f32,
 }
 
 /// Shares out the `grown` points a device is taller than its design: once
 /// the gap above the strip is as wide as the margins, in equal parts to
-/// the screen, the pads and the strip. The strip's keys come out square
-/// first and stop, then the screen's, and the rest go on.
+/// the screen, the pads and the strip. The strip stops first, half the way to
+/// square keys, then the screen at its square ones, and the pads go on.
 pub fn shares(grown: f32) -> Shares {
     let gap = grown.clamp(0.0, GAP_GROWS);
     let left = (grown - gap).max(0.0);
-    let strip = (left / 3.0).min(STRIP_SQUARES);
+    let strip = (left / 3.0).min(STRIP_GROWS);
     let screen = ((left - strip) / 2.0).min(SCREEN_SQUARES);
     Shares {
         screen,
@@ -314,7 +318,8 @@ mod tests {
             ]
             .map(|size| size.x - size.y)
         };
-        assert!(flat(&design).iter().all(|&by| by > 13.0), "wider at rest");
+        let rest = flat(&design);
+        assert!(rest.iter().all(|&by| by > 13.0), "wider at rest");
         for quarter in 1..=4 {
             let grown = REACH / 4.0 * quarter as f32;
             let c = of(grown);
@@ -334,13 +339,14 @@ mod tests {
                 "the margin"
             );
             assert!(near(c.device.bottom() - c.strip.bottom(), PAD[2]));
-            // The track keys are square first, then the transport's; the
-            // pads and the screen share alike until then, and the pads are
-            // square at the end, never taller than wide.
+            // The track keys stop first, half the way to square; the pads
+            // and the screen share alike until the transport's are square,
+            // and the pads about are at the end, with what the strip left.
             let [pad, transport, track] = flat(&c);
-            assert!(near(track, 0.0), "{track}");
-            assert_eq!(near(pad, 0.0), quarter == 4, "{pad}");
-            assert!(pad > -0.01, "{pad}");
+            assert!(near(track, rest[2] / 2.0), "{track}");
+            let over = (STRIP_SQUARES - STRIP_GROWS) / crate::pads::ROWS as f32;
+            assert_eq!(near(pad, -over), quarter == 4, "{pad}");
+            assert!(over < 2.0 && pad > -over - 0.01, "{pad}");
             if transport > 0.01 {
                 assert!(near(part.screen, part.pads));
             }
