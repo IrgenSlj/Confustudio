@@ -482,8 +482,8 @@ how hard each note plays.
 
 With a drum in hand each row is a drum of its group. With a group or the
 master in hand each row is one of its tracks. Tap an empty step to add a hit,
-or drag from it to add more along the row; tap a hit to remove it, drag it to
-move it.
+or drag from it to add more along the row. Drag a hit to move it, and tap it
+twice to remove it, as a note.
 
 <!-- more -->
 

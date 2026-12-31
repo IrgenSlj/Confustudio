@@ -3,9 +3,9 @@
 //! tracks, the first at the bottom, as a kit's sounds lie.
 //!
 //! A touch on an empty place puts a hit there and a drag from it goes on
-//! along its row; a touch on a hit takes it away, and a drag moves it. The
-//! lane is of the track in hand, and the piano's keys are the rows. The
-//! fingers down on one track are one undo step.
+//! along its row; a tap on a hit picks it, two take it away, and a drag
+//! moves it. The lane is of the track in hand, and the piano's keys are the
+//! rows. The fingers down on one track are one undo step.
 
 use confu_song::{BlockId, Chain, Command, Steps, Track, TrackKind};
 use confu_widgets::strings::Text;
@@ -16,6 +16,7 @@ use egui::{EventFilter, Key, Modifiers, Stroke, WidgetInfo};
 use super::draw::{INSET, NOTE, PAST, brightness, pressable};
 use super::*;
 use crate::bar::Look;
+use crate::pads::DOUBLE_MS;
 use crate::seq::{light, mix};
 use crate::strip::{group_of, members};
 use crate::{chains, keys, kit};
@@ -47,7 +48,7 @@ enum Does {
     Put(Vec<usize>),
     /// Moves the hit of the first step to the second.
     Move(usize, usize),
-    /// Takes the hit away: it was a tap.
+    /// Takes the hit away: it was tapped twice.
     Away(usize),
     /// Sets how hard steps play.
     Velocity(Vec<(usize, f64)>),
@@ -60,6 +61,10 @@ struct Touch {
     track: BlockId,
     from: Pos2,
     slid: bool,
+    /// It landed on a hit that was picked already, or right after a tap on
+    /// it.
+    again: bool,
+    twice: bool,
     does: Does,
 }
 
@@ -73,6 +78,8 @@ pub(super) struct Tracks {
     last: Option<BlockId>,
     touches: Vec<Touch>,
     base: Vec<(BlockId, Steps)>,
+    /// The hit last tapped, its track and step, and when.
+    tapped: Option<(BlockId, usize, f64)>,
 }
 
 impl Tracks {
@@ -147,6 +154,7 @@ impl Tracks {
         &mut self,
         (cx, place): (&Cx, Place),
         (part, hold, at): (Part, u64, Pos2),
+        now_ms: f64,
         out: &mut Vec<Action>,
     ) {
         let step = place.step(at.x);
@@ -167,11 +175,16 @@ impl Tracks {
         if !self.base.iter().any(|b| b.0 == id) {
             self.base.push((id, focus.steps()));
         }
+        let selection = cx.session.selection();
+        let tapped = self.tapped.take();
         self.touches.push(Touch {
             hold: Some(hold),
             track: id,
             from: at,
             slid: false,
+            again: selection.track() == Some(id) && selection.picks().contains(step),
+            twice: tapped
+                .is_some_and(|(of, on, when)| (of, on) == (id, step) && now_ms - when <= DOUBLE_MS),
             does,
         });
         self.last = Some(id);
@@ -192,8 +205,8 @@ impl Tracks {
         }
         if !on {
             self.write(cx, id, out);
-            pick(cx, id, step, out);
         }
+        pick(cx, id, step, out);
         out.push(Action::TapTrack(id, None));
     }
 
@@ -264,7 +277,9 @@ impl Tracks {
         }
     }
 
-    pub(super) fn up(&mut self, cx: &Cx, hold: u64, out: &mut Vec<Action>) {
+    /// The finger `hold` lifted: a second tap takes its hit away, and one on
+    /// a picked hit lets the pick go.
+    pub(super) fn up(&mut self, cx: &Cx, hold: u64, now_ms: f64, out: &mut Vec<Action>) {
         let Some(at) = self.touches.iter().position(|t| t.hold == Some(hold)) else {
             return;
         };
@@ -273,9 +288,14 @@ impl Tracks {
         touch.hold = None;
         match touch.does {
             Does::Move(step, _) if !touch.slid => {
-                touch.does = Does::Away(step);
-                self.write(cx, id, out);
-                if cx.session.selection().track() == Some(id) {
+                let (again, twice) = (touch.again, touch.twice);
+                if twice {
+                    touch.does = Does::Away(step);
+                    self.write(cx, id, out);
+                } else {
+                    self.tapped = Some((id, step, now_ms));
+                }
+                if (again || twice) && cx.session.selection().track() == Some(id) {
                     out.push(Action::Select(Select::Unpick));
                 }
             }
@@ -296,6 +316,7 @@ impl Tracks {
     pub(super) fn cancel(&mut self, hold: u64, out: &mut Vec<Action>) {
         let of = self.touches.iter().find(|t| t.hold == Some(hold));
         if let Some(id) = of.map(|t| t.track) {
+            self.tapped = None;
             self.forget(id);
             out.push(Action::StrokeCancel(stroke(id)));
         }

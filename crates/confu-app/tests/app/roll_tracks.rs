@@ -66,7 +66,7 @@ fn touch(d: &mut Driver, id: u64, at: Pos2) {
 
 /// A drum's rows are its group's drums, the kick at the bottom. A touch on
 /// an empty place puts a hit there, plays it and takes the drum in hand; one
-/// on a hit takes it away; each is one undo step.
+/// on a hit picks it, and two at once take it away; each is one undo step.
 #[test]
 fn roll_tracks_a_touch_puts_a_drums_hit_and_takes_it_away() {
     let mut d = drums();
@@ -89,8 +89,25 @@ fn roll_tracks_a_touch_puts_a_drums_hit_and_takes_it_away() {
     assert_eq!(*d.app.session().project(), before, "one undo step");
     d.key("KeyZ", Modifiers::COMMAND | Modifiers::SHIFT);
     d.frame(Vec::new());
-    touch(&mut d, 1, at);
+    let with = on(&d, &name);
+    for wait in [1000.0, 1000.0, 0.0] {
+        assert_eq!(on(&d, &name), with, "one tap, or two far apart, keep it");
+        d.idle(wait);
+        touch(&mut d, 1, at);
+    }
     assert_eq!(on(&d, &name), was, "away again");
+    d.key("KeyZ", Modifiers::COMMAND);
+    d.frame(Vec::new());
+    assert_eq!(on(&d, &name), with, "one undo step");
+
+    // A tap on one hit and then on another takes neither away.
+    let kick = on(&d, "Kick");
+    for &step in &kick[..2] {
+        let at = cell(&d, step, 0, all.len());
+        touch(&mut d, 1, at);
+        assert_eq!(d.picks(), [step]);
+    }
+    assert_eq!(on(&d, "Kick"), kick);
 }
 
 /// Dragged from an empty place, hits go on along the row; a hit dragged
@@ -103,6 +120,7 @@ fn roll_tracks_drags_draw_and_move_hits_each_finger_its_own() {
     let clear = |d: &mut Driver, row: usize, name: &str| {
         for step in on(d, name) {
             let at = cell(d, step, row, n);
+            touch(d, 1, at);
             touch(d, 1, at);
         }
         assert!(on(d, name).is_empty());
@@ -200,6 +218,7 @@ fn roll_tracks_a_group_and_the_master_show_a_row_a_track() {
     touch(&mut d, 1, at);
     assert!(on(&d, "Bass").contains(&step));
     assert_eq!(rows(&d), all, "the master stays in hand");
+    touch(&mut d, 1, at);
     touch(&mut d, 1, at);
     assert_eq!(on(&d, "Bass"), was);
 

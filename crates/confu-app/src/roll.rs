@@ -401,7 +401,7 @@ impl Mode for State {
         if self.tracks.has(finger.hold()) {
             match finger {
                 Finger::Move { hold, at } => self.tracks.moved((cx, place), (hold, at), out),
-                Finger::Up { hold } => self.tracks.up(cx, hold, out),
+                Finger::Up { hold } => self.tracks.up(cx, hold, now_ms, out),
                 Finger::Cancel { hold } => self.tracks.cancel(hold, out),
                 Finger::Down { .. } => {}
             }
@@ -412,7 +412,7 @@ impl Mode for State {
                 let part = PARTS.into_iter().find(|p| p.id().value() == owner);
                 match part {
                     Some(part @ (Part::Rows | Part::Lane)) if self.by_track() => {
-                        self.tracks.down((cx, place), (part, hold, at), out);
+                        self.tracks.down((cx, place), (part, hold, at), now_ms, out);
                     }
                     Some(Part::Rows) => self.land(cx, (&focus, place), (hold, at), now_ms, out),
                     Some(Part::Lane) => {
