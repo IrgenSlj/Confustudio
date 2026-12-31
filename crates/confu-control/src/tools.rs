@@ -58,8 +58,8 @@ pub(crate) static TOOLS: [Tool; 19] = [
         name: "hits",
         title: "Change what tracks play",
         method: "doc.hits",
-        doc: "Change what tracks play, in a pattern wherever the song plays it, or in one section \
-              alone: all changes at once, as one undo step.",
+        doc: "Change what tracks play, in a pattern or in one section alone: all changes at once, \
+              as one undo step.",
         hints: (false, true, false),
         plain: true,
     },
