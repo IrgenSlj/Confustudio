@@ -698,6 +698,38 @@ pub fn minus(value: String) -> String {
 mod tests {
     use super::*;
 
+    /// Against the light behind it, from the key's middle out to its edge.
+    #[test]
+    fn a_lit_mute_or_solo_keeps_its_word_readable() {
+        use confu_widgets::board::{Board, Fill, Look};
+        use confu_widgets::tokens::{STAGE, STUDIO};
+        for theme in [STUDIO, STAGE] {
+            let tokens = Tokens::built_in(theme).unwrap();
+            let board = Board::parse(LIST, &tokens).unwrap();
+            for name in ["mute", "mute-held", "solo", "solo-held"] {
+                let own = board.control(name);
+                let looks = board.looks.iter().filter(|p| p.control == own);
+                let (mut light, mut ink) = (Vec::new(), None);
+                for p in looks {
+                    match &p.look {
+                        Look::Box(b) => {
+                            if let Some(Fill::Radial { ramp, .. }) = b.fills.first() {
+                                light.clone_from(&board.ramps[usize::from(*ramp)].stops);
+                            }
+                        }
+                        Look::Text(t) => ink = Some(t.ink),
+                        _ => {}
+                    }
+                }
+                assert!(light.len() > 1, "{name} is lit");
+                for &(_, behind) in &light[..2] {
+                    let reads = ink.unwrap().contrast(behind);
+                    assert!(reads >= 4.5, "{name}: {reads} on {behind:?}");
+                }
+            }
+        }
+    }
+
     /// The drawn pans: −0.08, 0.18, −0.12, 0.20, and both ends.
     #[test]
     fn a_pan_lights_each_dot_its_pointer_has_reached() {
