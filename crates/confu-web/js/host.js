@@ -24,8 +24,9 @@ export const CAPTURE_FRAMES = 4096;
 export const ROOM = globalThis.matchMedia?.('(pointer: coarse)').matches
   ? { seconds: 60, bytes: 64 * 1024 * 1024 }
   : { seconds: 240, bytes: 256 * 1024 * 1024 };
-/** The longest a status waits for its sound, in milliseconds. */
-const HEARD_MS = 250;
+/** The longest a status waits for its sound, in milliseconds: a slow
+ * wireless speaker's delay. */
+const HEARD_MS = 500;
 /** Edits in flight before the host stops sending and asks for a resync. */
 export const WINDOW = 64;
 /** Loads in flight before the host stops sending and asks for a resync. */
