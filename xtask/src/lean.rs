@@ -9,6 +9,7 @@ use crate::Result;
 use crate::demangle::demangle;
 use crate::wasm::{Module, uses};
 use std::collections::BTreeSet;
+use std::ops::Range;
 
 /// The tables that open a group of doors, and the functions behind them,
 /// by a part of their readable name. A function that only asks whether
@@ -46,6 +47,19 @@ const DOORS: &[(&[&str], &[&str])] = &[
     (
         &["CBDT", "EBDT", "sbix"],
         &["<read_fonts::model::glyph::bitmap::Strike>::get"],
+    ),
+    (
+        &["COLR"],
+        &[
+            "read_fonts::model::glyph::color::traversal::TraversalState>::",
+            "read_fonts::model::glyph::color::traversal::traverse_with_callbacks",
+        ],
+    ),
+    // A font's own instructions: without them, and without glyphs that
+    // carry some ([`refuse`]), a face is fitted to the pixels by its shape.
+    (
+        &["fpgm", "prep", "cvt "],
+        &["<skrifa::outline::glyf::hint::instance::HintInstance>::"],
     ),
     (
         &["VARC"],
@@ -117,6 +131,21 @@ fn unreached(built: &[u8], module: &Module, shut: &BTreeSet<usize>) -> Result<BT
     Ok(idle)
 }
 
+/// Where `maxp` says how many bytes of instructions a glyph has at most.
+const MOST_INSTRUCTIONS: usize = 26;
+
+/// Where the table `tag` of `font` lies.
+fn table(font: &[u8], tag: &[u8; 4]) -> Option<Range<usize>> {
+    let count = usize::from(u16::from_be_bytes([font[4], font[5]]));
+    let mut records = font[12..].chunks_exact(16).take(count);
+    let record = records.find(|r| r.starts_with(tag))?;
+    let number = |at: usize| {
+        let bytes = record[at..at + 4].try_into().expect("four bytes");
+        u32::from_be_bytes(bytes) as usize
+    };
+    Some(number(8)..number(8) + number(12))
+}
+
 /// Fails when `font` would open a door.
 fn refuse(font: &[u8]) -> Result {
     if !SFNT.iter().any(|s| font.starts_with(s)) {
@@ -131,6 +160,14 @@ fn refuse(font: &[u8]) -> Result {
                  xtask/src/lean.rs leaves out: drop the table or the door"
             ));
         }
+    }
+    let most = table(font, b"maxp").and_then(|t| font.get(t)?.get(MOST_INSTRUCTIONS..)?.get(..2));
+    if most.is_some_and(|most| most != [0, 0]) {
+        return Err(
+            "a font of the interface has glyphs with instructions, whose reader \
+             xtask/src/lean.rs leaves out: drop them or the door"
+                .into(),
+        );
     }
     Ok(())
 }
@@ -201,5 +238,13 @@ mod tests {
             }
         }
         assert!(refuse(b"%!PS-AdobeFont-1.0").is_err());
+
+        // A glyph's own instructions are named in no table's tag, but in
+        // the table of the font's largest numbers.
+        let is_truetype = |font: &&Vec<u8>| font.starts_with(SFNT[0]);
+        let mut font = fonts.iter().find(is_truetype).unwrap().clone();
+        let at = table(&font, b"maxp").unwrap().start + MOST_INSTRUCTIONS;
+        font[at + 1] = 1;
+        assert!(refuse(&font).unwrap_err().contains("instructions"));
     }
 }

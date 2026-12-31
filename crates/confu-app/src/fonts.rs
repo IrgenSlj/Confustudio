@@ -77,7 +77,7 @@ pub(crate) fn give(ctx: &Context, name: &str, file: &[u8]) -> bool {
     };
     ctx.add_font(FontInsert::new(
         face.name,
-        FontData::from_owned(file.to_vec()),
+        drawn(FontData::from_owned(file.to_vec()), &face.family),
         vec![InsertFontFamily {
             family: face.family.clone(),
             priority: FontPriority::Lowest,
@@ -99,12 +99,21 @@ pub(crate) fn fonts() -> FontDefinitions {
 pub(crate) fn fonts() -> FontDefinitions {
     let mut fonts = first();
     for face in &LATER {
-        let data = Arc::new(FontData::from_static(face.file));
+        let data = Arc::new(drawn(FontData::from_static(face.file), &face.family));
         fonts.font_data.insert(face.name.to_owned(), data);
         let family = fonts.families.entry(face.family.clone()).or_default();
         family.push(face.name.to_owned());
     }
     fonts
+}
+
+/// `face` as `family` draws it: only the labels are fitted to the pixels.
+/// The other faces hold nothing to fit them by, and keep their drawn shape.
+fn drawn(mut face: FontData, family: &FontFamily) -> FontData {
+    if *family != FontFamily::Proportional {
+        face.tweak.hinting = Some(false);
+    }
+    face
 }
 
 /// The faces the interface brings: labels in Saira at weight 600 and width
@@ -144,9 +153,8 @@ fn first() -> FontDefinitions {
     ];
     let mut fonts = FontDefinitions::empty();
     for (name, family, bytes) in faces {
-        fonts
-            .font_data
-            .insert(name.to_owned(), Arc::new(FontData::from_static(bytes)));
+        let face = drawn(FontData::from_static(bytes), &family);
+        fonts.font_data.insert(name.to_owned(), Arc::new(face));
         fonts
             .families
             .entry(family)
