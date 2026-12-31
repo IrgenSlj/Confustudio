@@ -291,6 +291,7 @@ dependencies = [
  "confu-modules",
  "confu-rt",
  "confu-sdk",
+ "confu-song",
 ]
 
 [[package]]

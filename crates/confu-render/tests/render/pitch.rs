@@ -6,11 +6,16 @@
 //! Frequency is the spectral peak of a one-second window. Pitch features
 //! (detune, drift, vibrato, glide, chorus, filter sweeps) are set neutral:
 //! a moving filter shifts phase and would read as a pitch error.
+//!
+//! As they are played, features and all, the instruments wander: `BOUNDS` says
+//! how far each may.
 
 use crate::support::on_every_core;
 use confu_assets::Sample;
 use confu_engine::{Engine, Patch};
 use confu_modules::piano;
+use confu_sdk::ModuleKind;
+use confu_song::{Cue, Project, compile};
 use std::f64::consts::TAU;
 
 const RATES: [f32; 3] = [44_100.0, 48_000.0, 96_000.0];
@@ -41,9 +46,10 @@ const INSTRUMENTS: &[(&str, &str)] = &[
 /// Instruments that hold a note at a steady level, for the drift test.
 const SUSTAINED: [&str; 3] = ["confu.synth", "confu.mono", "confu.poly"];
 
-fn engine(id: &str, params: &str, data: &str, rate: f32) -> Engine {
+/// One instrument alone.
+fn solo(id: &str, params: &str, data: &str) -> Patch {
     // Stereo instruments name both ports, mono ones one.
-    let patch = [r#""l", "r""#, r#""out""#]
+    [r#""l", "r""#, r#""out""#]
         .iter()
         .find_map(|ports| {
             let json = format!(
@@ -52,7 +58,11 @@ fn engine(id: &str, params: &str, data: &str, rate: f32) -> Engine {
             );
             Patch::from_json(&json, &confu_modules::MODULES).ok()
         })
-        .unwrap();
+        .unwrap()
+}
+
+fn engine(id: &str, params: &str, data: &str, rate: f32) -> Engine {
+    let patch = solo(id, params, data);
     Engine::with_patch(&confu_modules::MODULES, rate, 128, &patch)
 }
 
@@ -91,10 +101,14 @@ fn magnitude(x: &[f32], window: &[f64], rate: f64, hz: f64) -> f64 {
     re.hypot(im)
 }
 
-/// Frequency of the spectral peak within ten cents of `guess`, over one
-/// second from frame `at`. The peak of a detuned unison is its centre,
-/// which is the pitch the ear hears.
+/// [`peak`] within ten cents of `guess`.
 fn frequency(x: &[f32], rate: f64, guess: f64, at: usize) -> f64 {
+    peak(x, rate, guess, at, 10.0)
+}
+
+/// Frequency of the spectral peak within `around` cents of `guess`, over one
+/// second from frame `at`.
+fn peak(x: &[f32], rate: f64, guess: f64, at: usize, around: f64) -> f64 {
     let len = rate as usize;
     let x = &x[at..at + len];
     let energy = x.iter().map(|&v| f64::from(v).powi(2)).sum::<f64>() / len as f64;
@@ -106,7 +120,7 @@ fn frequency(x: &[f32], rate: f64, guess: f64, at: usize) -> f64 {
     let at = |hz| magnitude(x, &window, rate, hz);
     // A grid at half the main lobe (±2 Hz) lands on the lobe; a
     // golden-section search then climbs to its top.
-    let reach = guess * ((10.0 / 1200.0_f64).exp2() - 1.0);
+    let reach = guess * ((around / 1200.0).exp2() - 1.0);
     let steps = reach.ceil() as i32;
     let best = (-steps..=steps)
         .map(|k| guess + reach * f64::from(k) / f64::from(steps))
@@ -178,6 +192,109 @@ fn engine_pitch_audit_every_note_within_a_cent() {
         }
     }
     audit(notes);
+}
+
+/// How far an instrument may sound off its key as it is played, in cents.
+struct Bound {
+    id: &'static str,
+    /// Any one note. Two waves detuned against each other beat, and the peak
+    /// of a second is now the one, now the other.
+    note: f64,
+    /// The middle of a sound's nine notes: what wanders to both sides is in
+    /// tune, what leans to one is not. The bow holds a string a little flat.
+    middle: f64,
+}
+
+const fn bound(id: &'static str, note: f64, middle: f64) -> Bound {
+    Bound { id, note, middle }
+}
+
+const BOUNDS: [Bound; 6] = [
+    bound("confu.acid", 1.0, 0.5),
+    bound("confu.mono", 4.5, 0.5),
+    bound("confu.piano", 1.0, 0.5),
+    bound("confu.poly", 7.5, 0.5),
+    bound("confu.strings", 7.0, 3.5),
+    bound("confu.synth", 13.0, 3.5),
+];
+
+/// Instruments with no key of their own: drums, recordings (the sampler has
+/// its audit below), a tone at a set frequency and gear on a MIDI port.
+const KEYLESS: [&str; 6] = [
+    "confu.deck",
+    "confu.drums",
+    "confu.kit",
+    "confu.midi_out",
+    "confu.osc",
+    "confu.sampler",
+];
+
+/// Every sound that plays notes, by name and instrument, alone in a patch:
+/// each instrument's first, and those of the songs the studio brings along.
+fn as_played() -> Vec<(String, &'static str, Patch)> {
+    let mut all = Vec::new();
+    for module in confu_modules::REGISTRY {
+        if module.kind == ModuleKind::Instrument && !KEYLESS.contains(&module.id) {
+            all.push((
+                format!("first {}", module.id),
+                module.id,
+                solo(module.id, "{}", ""),
+            ));
+        }
+    }
+    for (name, song) in [("trailer", Project::trailer()), ("start", Project::start())] {
+        let patch = compile(&song, Cue::arrangement(&song)).to_json();
+        let patch = Patch::from_json(&patch, &confu_modules::MODULES).unwrap();
+        for route in &patch.midi {
+            let mut module = (patch.modules.iter())
+                .find(|m| m.slot == route.slot)
+                .unwrap()
+                .clone();
+            let id = module.descriptor.id;
+            if KEYLESS.contains(&id) {
+                continue;
+            }
+            let mut alone = solo(id, "{}", "");
+            (module.slot, module.modulation) = (0, Vec::new());
+            alone.modules = vec![module];
+            all.push((format!("{name} track {} {id}", route.track), id, alone));
+        }
+    }
+    all
+}
+
+#[test]
+fn instruments_tuning_bounds_each_sound_stays_by_its_key_as_it_is_played() {
+    const RATE: f32 = 48_000.0;
+    const KEYS: [i32; 9] = [-24, -18, -12, -6, 0, 6, 12, 18, 24];
+    let sounds = as_played();
+    let notes: Vec<_> = (sounds.iter())
+        .flat_map(|s| KEYS.map(|key| (s, key)))
+        .collect();
+    let off = on_every_core(&notes, |((_, id, patch), key)| {
+        let pitch = f64::from(*key) / 12.0;
+        let mut e = Engine::with_patch(&confu_modules::MODULES, RATE, 128, patch);
+        e.note(0, true, pitch as f32, 0.8);
+        let (left, _) = confu_render::render_engine(&mut e, 60_000);
+        let target = tuned_hz(id, pitch);
+        cents(peak(&left, f64::from(RATE), target, 4_800, 60.0), target)
+    });
+    for ((name, id, _), off) in sounds.iter().zip(off.chunks(KEYS.len())) {
+        let bound = BOUNDS.iter().find(|b| b.id == *id);
+        let bound = bound.unwrap_or_else(|| panic!("{id} has no bound"));
+        let middle = off.iter().sum::<f64>() / off.len() as f64;
+        println!("{name}: {off:+.1?}, middle {middle:+.2}");
+        for (key, off) in KEYS.iter().zip(off) {
+            assert!(
+                off.abs() <= bound.note,
+                "{name}, key {key:+}: {off:+.1} cents"
+            );
+        }
+        assert!(
+            middle.abs() <= bound.middle,
+            "{name} leans {middle:+.2} cents"
+        );
+    }
 }
 
 /// The recording the sampler plays: a sine at 48 kHz.

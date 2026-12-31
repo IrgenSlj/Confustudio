@@ -33,8 +33,8 @@ pub struct Track {
     /// The track's own swing, `0..=1`, on top of its group's and the
     /// song's ([`Project::swing`]).
     pub swing: f64,
-    /// Fine tuning of a melodic track's notes in cents, `-50..=50`, on
-    /// whatever instrument plays them.
+    /// Fine tuning of a melodic track's notes in cents, up to
+    /// [`confu_sdk::FINE`] either way, on whatever instrument plays them.
     pub fine: f64,
     /// Which pitch each key plays on it; `None` follows the song
     /// ([`Project::tuning`]).
