@@ -35,8 +35,10 @@ mod meter;
 mod plan;
 mod prints;
 mod semantic;
+mod source;
 mod waves;
 pub(crate) use semantic::{pedals_key, stepped};
+pub(crate) use source::Feed;
 pub(crate) use waves::{Aim, Part, Shown};
 mod wheel;
 
@@ -97,6 +99,8 @@ pub struct Live {
     keys: Vec<(usize, deck::Key)>,
     /// The keys that work the mixer's beat effects, by lamp.
     effects: Vec<(usize, effects::Key)>,
+    /// The selectors of the mixer's channels, by lamp, and their channels.
+    sources: Vec<(usize, usize)>,
     /// The player's switches its deck reads, and its tempo fader.
     slip: Option<usize>,
     sync: Option<usize>,
@@ -362,6 +366,7 @@ pub fn live(
             }
             live.keys.extend(deck::Key::of(name).map(|key| (i, key)));
             (live.effects).extend(effects::Key::of(name).map(|key| (i, key)));
+            (live.sources).extend(source::channel(name).map(|strip| (i, strip)));
             live.lamps.push(lamp);
             (Binding::Lamp(i), rect)
         } else if let Some(plan) = wheel::plan(board, kind) {
@@ -522,6 +527,9 @@ pub struct State {
     /// How loud the mixer's channels and its two sides are.
     levels: meter::Levels,
     waves: waves::Waves,
+    /// The device's input, and the list of a channel's selector.
+    pub(crate) feed: Feed,
+    open: Option<source::Open>,
 }
 
 impl State {
@@ -544,6 +552,8 @@ impl State {
                 face.hide();
             }
         }
+        let drawn = self.drawn;
+        self.open.take_if(|open| !drawn[open.at.0]);
         self.unseen();
     }
 }
@@ -594,6 +604,11 @@ struct Console {
     song: f32,
     /// As [`State::levels`], for what a screen reader is told.
     levels: meter::Levels,
+    /// The channel that hears the device's input, the one whose list is open,
+    /// and the one whose selector was tapped since.
+    hears: Option<usize>,
+    lists: Option<usize>,
+    picks: Option<usize>,
     /// Where the controls stand, for fingers sent in screen points.
     corner: Vec2,
     /// As [`Asks::turn`]; none for [`TURN`].
@@ -622,6 +637,9 @@ pub fn show(
     let state = &mut all.slots[slot];
     state.corner = corner;
     state.levels = all.levels;
+    state.hears = all.feed.heard();
+    let open = all.open.as_ref().filter(|open| open.at.0 == slot);
+    state.lists = open.map(|open| open.at.1);
     state.turn = asks.turn;
     state.live = Arc::clone(&live);
     let fresh = state.values.len() != live.lamps.len();

@@ -92,7 +92,18 @@ impl Consoles<'_> {
         speaker(ui, &chassis, tokens, bench, &mut self.voice, actions);
         match (bench.product, slot) {
             (Product::Gb1, _) => self.groovebox(ui, bench, &chassis, &cx),
-            (Product::Mx1(_), Some(slot)) => self.pedals(ui, bench, slot, cx),
+            (Product::Mx1(_), Some(slot)) => {
+                // On a phone at the window's own size, for a finger.
+                let larger = if bench.drawer_layout {
+                    1.0 / bench.scale
+                } else {
+                    1.0
+                };
+                let at = (slot, ui.clip_rect(), larger);
+                let faces = &mut self.middle.views.faces;
+                faces.sources(ui, at, &bench.set, tokens, self.asks);
+                self.pedals(ui, bench, slot, cx);
+            }
             _ => {}
         }
     }

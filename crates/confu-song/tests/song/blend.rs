@@ -405,3 +405,28 @@ fn an_input_is_heard_on_its_channel_once_the_fader_is_up_and_moves_nothing_else(
     }
     assert!(louder);
 }
+
+/// As behind a selector: the song goes on unheard, and is where it would
+/// have been when it is chosen again.
+#[test]
+fn an_input_takes_a_channel_over_from_what_played_there() {
+    let project = Project::factory();
+    let song = compile(&project, Cue::first(&project));
+    let (mut patch, mut slots) = mixed(song, Some(0)).unwrap();
+    let (modules, before) = (patch.modules.len(), slots.strips[0]);
+    let head = slots.hear(&mut patch, 0).unwrap();
+    assert_eq!((Some(head), patch.modules.len()), (before, modules));
+    assert_eq!(patch.input, Some((head, "l", "r")));
+    let parsed = Patch::from_json(&patch.to_json(), &MODULES).unwrap();
+    let mut engine = Engine::with_patch(&MODULES, RATE as f32, 128, &parsed);
+    engine.play();
+    let mut heard = |level: f32| {
+        let input = [[level; FRAMES]; 2];
+        let mut out = [[0.0; FRAMES]; 4];
+        let [l, r, cl, cr] = &mut out;
+        engine.process_live([&input[0], &input[1]], [l, r], [cl, cr]);
+        out[0].iter().any(|&x| x != 0.0)
+    };
+    assert!((0..40).all(|_| !heard(0.0)), "the song is not heard there");
+    assert!((0..4).any(|_| heard(0.125)), "the input is");
+}

@@ -81,6 +81,8 @@ pub enum Ask {
     Mic(BlockId),
     /// End that recording and keep it.
     EndMic,
+    /// Open the device's input for a channel of the mixer, or close it.
+    Input(bool),
     /// Tell the audio's outputs ([`crate::App::outputs`]); `true` asks the
     /// person first, where the browser names none.
     Outputs(bool),
@@ -148,6 +150,8 @@ pub enum Action {
     LoadTake(usize, Ask),
     /// Lay the hot cues of the player with this id so.
     AutoCue(usize, Auto),
+    /// The device's input on this channel of the mixer, or on none.
+    Feed(Option<usize>),
     /// Take away this hot cue of the player with this id.
     DropCue(usize, usize),
     /// Bring a sound to this sampler: from the library, or from a file while

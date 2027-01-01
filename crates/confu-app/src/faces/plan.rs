@@ -151,7 +151,7 @@ fn screen(board: &Board, paint: &Paint, kind: &Kind) -> Option<Lamp> {
 
 /// The control of `kind` as a lamp, if it lights.
 pub(super) fn lamp(board: &Board, paint: &Paint, kind: &Kind, name: &str) -> Option<Lamp> {
-    if name == "tempo_range" {
+    if name == "tempo_range" || super::source::channel(name).is_some() {
         return screen(board, paint, kind);
     }
     let (mut act, mut start) = act(kind, name)?;

@@ -1,11 +1,12 @@
 //! What a face's screens and lights say in place of their board's examples.
 
 use confu_widgets::board::{Board, Boxed, Faces, Fill, Look, Ring};
+use confu_widgets::strings::Text;
 use confu_widgets::tokens::{Layer, Rgba};
 use egui::{Context, Pos2, Shape, TextureHandle};
 
 use super::deck::Light;
-use super::{Console, effects};
+use super::{Console, effects, source};
 
 /// What a board prints as an example, and its deck or its effects set.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -29,10 +30,15 @@ pub(super) enum Print {
     Weight,
     /// What the mixer's beat effect goes by.
     Effect(effects::Print),
+    /// The number on a channel's selector, or what it chose instead.
+    Source(usize),
 }
 
 /// Lights beside the tempo fader, from the middle one either way.
 const STEPS: f32 = 8.0;
+
+/// The room from a selector's words to its arrow, in sizes of its type.
+const SOURCE: f32 = 1.6;
 
 /// Letters of a name the arc over the wheel's middle holds.
 const NAME: usize = 18;
@@ -42,6 +48,9 @@ impl Print {
     pub(super) fn of(name: &str, look: &Look) -> Option<Self> {
         if name == "bfx_screen" {
             return effects::Print::of(look).map(Self::Effect);
+        }
+        if let (Some(strip), Look::Text(_)) = (source::channel(name), look) {
+            return Some(Self::Source(strip));
         }
         match look {
             Look::Text(label) => match &*label.text {
@@ -106,6 +115,13 @@ impl Print {
                 let (start, _) = ring.arc?;
                 ring.arc = (*done > 0.0).then_some((start, done * std::f32::consts::TAU));
                 ring.arc?;
+            }
+            (Self::Source(strip), Look::Text(label), _) => {
+                if face.hears == Some(strip) {
+                    label.text = Text::InputShort.name().to_owned();
+                    // Its box is as narrow as the number in it.
+                    label.room = label.room.max(SOURCE * label.size);
+                }
             }
             (Self::Effect(print), Look::Text(label), _) => label.text = print.says(&face.rack)?,
             _ => return None,

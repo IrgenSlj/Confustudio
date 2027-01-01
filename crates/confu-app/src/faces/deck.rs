@@ -576,6 +576,7 @@ impl Console {
         self.hands.share |= self.live.key(lamp) == Some(Key::Share);
         self.hands.next |= self.live.key(lamp) == Some(Key::Next);
         self.rack.lift(self.live.effect(lamp));
+        self.picks = self.live.source(lamp).or(self.picks);
     }
 
     /// The finger leaves `lamp`.

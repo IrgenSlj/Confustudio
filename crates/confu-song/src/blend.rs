@@ -232,9 +232,17 @@ impl Slots {
         Ok(slot)
     }
 
-    /// Brings the host's input in on the channel `strip`. A patch has one.
+    /// Brings the host's input in on the channel `strip`, in place of what
+    /// played there, which runs on unheard. A patch has one.
     pub fn hear(&mut self, patch: &mut Patch, strip: usize) -> Result<u32, String> {
-        let head = self.feed(patch, None, strip)?;
+        let head = match self.strips.get(strip).copied().flatten() {
+            None => self.feed(patch, None, strip)?,
+            Some(head) => {
+                let tempo = (self.mixer, TEMPOS[strip]);
+                (patch.cables).retain(|&(_, to)| to.0 != head && to != tempo);
+                head
+            }
+        };
         patch.input = Some((head, "l", "r"));
         Ok(head)
     }

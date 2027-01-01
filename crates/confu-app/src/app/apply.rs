@@ -279,6 +279,7 @@ impl App {
                 self.ask_page(ask, now_ms);
             }
             Action::AutoCue(player, how) => self.views.faces.pick_auto(player, how),
+            Action::Feed(strip) => self.feed(strip),
             Action::DropCue(player, cue) => self.views.faces.drop_cue(player, cue),
             Action::Page(ask) => self.ask_page(ask, now_ms),
             Action::Pick => self.pick_instrument(),

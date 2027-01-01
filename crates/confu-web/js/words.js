@@ -77,6 +77,8 @@ export const WORDS = {
   UNHEARD: 'Nothing was recorded: {}',
   NO_MIC: 'this browser gives a page no microphone.',
   MIC_REFUSED: 'the browser does not let this page use the microphone.',
+  INPUT_SHUT: 'The input stays closed: {}',
+  INPUT_GONE: 'The input was unplugged.',
   KEPT: 'Your song is kept in this browser.',
   UNKEPT: 'Your song is not being kept: a reload loses it. {}',
   NO_ROOM: 'The browser has no room left.',

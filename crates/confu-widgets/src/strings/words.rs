@@ -577,6 +577,11 @@ strings! {
     DeckShare: "Share bars";
     HotCue: "Hot cue {}";
     ChannelInput: "Channel {} input";
+    ChannelSource: "What the channel plays";
+    Input: "INPUT";
+    InputShort: "IN";
+    InputLate: "INPUT, {} ms late";
+    NoDeck: "No deck";
     ChannelTrim: "Channel {} trim";
     ChannelHigh: "Channel {} high EQ";
     ChannelMid: "Channel {} mid EQ";

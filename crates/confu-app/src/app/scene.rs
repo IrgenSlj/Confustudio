@@ -127,6 +127,7 @@ impl App {
         }
         if before.decks() != self.set.decks() {
             self.synced = None;
+            self.keep_fed();
         }
         if shows != Shows::One || self.set.product() != before.product() {
             self.view(fit);

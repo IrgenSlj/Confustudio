@@ -1,7 +1,7 @@
 // The device's input, from the person's yes until it closes: for a sampler's
 // recording (mic.js) or a channel of the mixer (host.js). Loaded on demand.
 
-import { WORDS } from './words.js';
+import { WORDS, fill } from './words.js';
 
 /** As it sounds: what a call cleans off a voice, music needs. */
 const PLAIN = { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: { ideal: 2 } };
@@ -67,5 +67,34 @@ export class Input {
     this.source?.disconnect();
     for (const track of this.stream.getTracks()) track.stop();
     session(-1);
+  }
+}
+
+/** How often `feed` was asked. */
+let asked = 0;
+
+/** Opens the input for a channel of `audio`'s mixer, or closes it unless
+ * `on`. `onfed(late)` says how many milliseconds late it is heard, or nothing
+ * once it is closed though it was wanted; `tell` says why. The last call
+ * holds, however long the person takes to answer an earlier one. */
+export async function feed(on, audio, { onfed, tell }) {
+  const ask = ++asked;
+  if (!on) return audio?.hearInput(undefined);
+  try {
+    if (!audio) throw new Error(WORDS.TAKE_EARLY);
+    const input = await Input.open(audio.context);
+    if (ask !== asked) return input.close();
+    input.ongone = () => {
+      if (audio.input !== input) return;
+      audio.hearInput(undefined);
+      onfed();
+      tell(WORDS.INPUT_GONE);
+    };
+    audio.hearInput(input);
+    onfed((1000 * input.late()) / audio.context.sampleRate);
+  } catch (error) {
+    if (ask !== asked) return;
+    onfed();
+    tell(fill(WORDS.INPUT_SHUT, error.message));
   }
 }

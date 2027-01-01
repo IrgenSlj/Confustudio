@@ -141,6 +141,8 @@ pub const PAGE: &[(&str, &str)] = &[
         "MIC_REFUSED",
         "the browser does not let this page use the microphone.",
     ),
+    ("INPUT_SHUT", "The input stays closed: {}"),
+    ("INPUT_GONE", "The input was unplugged."),
     // The song kept in the browser.
     ("KEPT", "Your song is kept in this browser."),
     (

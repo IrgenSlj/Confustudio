@@ -458,6 +458,16 @@ export class Interface {
     this.far(IN.MIC, state, tenths, level);
   }
 
+  /** The mixer's input is open, heard so many milliseconds `late`, or
+   * without it closed (`feed` in input.js). */
+  fed(late) {
+    this.records.push(IN.INPUT, 8, (v, at) => {
+      v.setUint32(at, late === undefined ? 0 : 1, true);
+      v.setFloat32(at + 4, late ?? 0, true);
+    });
+    this.request();
+  }
+
   /** Another tab has the song from here on. */
   elsewhere() {
     this.records.push(IN.ELSEWHERE, 0, () => {});
@@ -629,6 +639,7 @@ export class Interface {
           break;
         }
         case OUT.MIC: this.onmic?.(v.getUint32(at, true)); break;
+        case OUT.INPUT: this.onfeed?.(v.getUint32(at, true) === 1); break;
         case OUT.SEND_TAKE: {
           const to = v.getUint32(at, true);
           onLift(() => this.onsend?.(to));

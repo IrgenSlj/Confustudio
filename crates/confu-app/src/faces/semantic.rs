@@ -1,7 +1,7 @@
 //! AccessKit controls for the board inventory. They edit the same live values
 //! as fingers and put their bounds where the cached face is drawn.
 
-use egui::accesskit::{Action, ActionData, Role, Toggled};
+use egui::accesskit::{Action, ActionData, HasPopup, Role, Toggled};
 use egui::{EventFilter, Id, Key, Pos2, Rect, Response, Sense, Stroke, StrokeKind, Ui};
 
 use confu_widgets::board::{Board, Kind, Look};
@@ -37,7 +37,7 @@ pub(super) struct Control {
 }
 
 /// A control's place in the page, but for its face.
-fn id(name: &str) -> Id {
+pub(super) fn id(name: &str) -> Id {
     Id::unique(("face control", name))
 }
 
@@ -84,7 +84,7 @@ impl Control {
         control.role = match kind.kind.as_ref() {
             "meter" => Role::Meter,
             "screen" | "jack" => Role::Label,
-            "selector" | "screen-key" | "joystick" => Role::Button,
+            "screen-key" | "joystick" => Role::Button,
             _ => return None,
         };
         control.value = if control.role == Role::Meter {
@@ -193,12 +193,14 @@ impl Control {
                 }
                 let down = state.lamp_down(i);
                 let current = state.values[i];
+                let source = state.live.source(i);
                 ui.ctx().accesskit_node_builder(r.id, |node| {
                     node.set_label(self.label.as_ref());
                     node.add_action(Action::Click);
                     let on = match act {
                         Act::Light { on, .. } => current == on,
                         Act::Pad { stored, .. } => current == stored,
+                        Act::Key { .. } if source.is_some() => source == state.hears,
                         Act::Key { .. } => down,
                     };
                     let role = match act {
@@ -211,6 +213,10 @@ impl Control {
                         _ => Role::Button,
                     };
                     node.set_role(role);
+                    if source.is_some() {
+                        node.set_has_popup(HasPopup::Listbox);
+                        node.set_expanded(source == state.lists);
+                    }
                     if state.live.ranges(i) {
                         node.set_value(state.range().1);
                     }
@@ -586,7 +592,7 @@ mod tests {
                             assert!(!node.supports_action(Action::Focus), "{name}");
                         }
                         "jack" | "screen" => assert_eq!(node.role(), Role::Label, "{name}"),
-                        kind if matches!(kind, "selector" | "screen-key" | "joystick")
+                        kind if matches!(kind, "screen-key" | "joystick")
                             && &**name != "tempo_range"
                             || super::super::deck::waits(name) =>
                         {

@@ -219,6 +219,17 @@ const onmic = async (on) => {
   }
 };
 
+// The device's input on a channel of the mixer.
+const onfeed = async (on) => {
+  try {
+    const { feed } = await import('./input.js');
+    await feed(on, audio, { onfed: (late) => ui.fed(late), tell });
+  } catch (error) {
+    ui.fed();
+    tell(fill(WORDS.INPUT_SHUT, error.message));
+  }
+};
+
 // The caps on the knobs: those worn, or with no `ids` every one there is.
 const dress = async (ids) => {
   if (ids?.length === 0) return;
@@ -537,6 +548,7 @@ else try {
   ui.onkit = onkit;
   ui.onshare = onshare;
   ui.onmic = onmic;
+  ui.onfeed = onfeed;
   ui.onoutputs = onoutputs;
   ui.oncaps = oncaps;
   dress(capsOf(kept(SETTINGS)));
@@ -589,7 +601,7 @@ const engine = () => {
 const waits = () => context.light !== (power === LIGHT);
 const rehouse = async () => {
   if (!audio?.node || !waits()) return;
-  if (audio.rebuilding || audio.status?.playing || audio.capturing || listening) return;
+  if (audio.rebuilding || audio.status?.playing || audio.capturing || listening || audio.input) return;
   const old = context;
   context = listen(power === LIGHT);
   if (old.state === 'running') context.resume().catch(() => {});

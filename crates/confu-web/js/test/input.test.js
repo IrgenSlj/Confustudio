@@ -4,8 +4,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { records } from '../host.js';
-import { Input } from '../input.js';
-import { WORDS } from '../words.js';
+import { Input, feed } from '../input.js';
+import { WORDS, fill } from '../words.js';
 import { FakeStream, settle } from './fake-audio.js';
 import { patch, rebuilt, start, until } from './running.js';
 
@@ -127,4 +127,36 @@ test('pattern.B6.inputs: refused, or pulled out, the page has a sentence and the
   assert.equal(input.late(), 480, 'as late as the browser says');
   audio.hearInput(undefined);
   assert.ok(device.render(400)[0].some((x) => Math.abs(x) > 0.01));
+});
+
+test('pattern.B6.inputs: the mixer is told how late its input is, and why it has none', async (t) => {
+  const stream = new FakeStream(count);
+  browser(t, { stream });
+  const { audio } = await start(t);
+  const said = [];
+  const page = { onfed: (late) => said.push(late), tell: (why) => said.push(why) };
+  await feed(true, undefined, page);
+  assert.deepEqual(said.splice(0), [undefined, fill(WORDS.INPUT_SHUT, WORDS.TAKE_EARLY)]);
+  await feed(true, audio, page);
+  assert.equal(audio.input.stream, stream);
+  assert.deepEqual(said.splice(0), [(1000 * audio.input.late()) / audio.context.sampleRate]);
+  stream.track.onended();
+  assert.equal(audio.input, undefined);
+  assert.deepEqual(said.splice(0), [undefined, WORDS.INPUT_GONE]);
+  t.mock.restoreAll();
+  browser(t, { refusal: Object.assign(new Error('no'), { name: 'NotAllowedError' }) });
+  await feed(true, audio, page);
+  assert.deepEqual(said, [undefined, fill(WORDS.INPUT_SHUT, WORDS.MIC_REFUSED)]);
+});
+
+test('pattern.B6.inputs: an answer that comes after the input was let go opens nothing', async (t) => {
+  const stream = new FakeStream(count);
+  browser(t, { stream });
+  const { audio } = await start(t);
+  const said = [];
+  const page = { onfed: (late) => said.push(late), tell: (why) => said.push(why) };
+  const slow = feed(true, audio, page);
+  await feed(false, audio, page);
+  await slow;
+  assert.deepEqual([audio.input, stream.track.stopped, said], [undefined, true, []]);
 });

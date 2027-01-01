@@ -122,6 +122,7 @@ mod aside;
 mod blend;
 pub(crate) mod drums;
 mod export;
+mod feed;
 mod frame;
 mod gesture;
 pub(crate) mod glide;

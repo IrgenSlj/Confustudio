@@ -736,3 +736,8 @@ screen names the key a track sounds in, such as **Am 8A**, and lights it when it
 fits the other deck's: two such tracks mix without sour notes. PL-1 takes one of
 up to 4 minutes, 1 on a phone. The metronome is never
 recorded.
+
+To play an instrument or a voice into the set, tap the number at the top of a
+**MIXER** channel and choose **INPUT** in place of its deck. It comes in with the
+fader down, so nothing howls: raise it, best with headphones. The list says how
+late you hear yourself. The browser asks you first.

@@ -837,6 +837,7 @@ mod signature;
 mod sliders;
 mod slides;
 mod sounds;
+mod source;
 mod spoken;
 mod strings;
 mod stripe;

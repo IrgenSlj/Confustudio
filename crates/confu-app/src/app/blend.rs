@@ -30,9 +30,18 @@ const LAST: f64 = 15.0;
 /// The players' takes, by the players' ids.
 pub(super) type Takes = [Option<Take>; DECKS as usize];
 
-/// How the set is cabled: the song's channel, whether what is heard is the
-/// headphones, and the player that leads the others.
-pub(super) type Mix = (Option<usize>, bool, Option<usize>);
+/// How the set is cabled.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Mix {
+    /// The song's channel.
+    song: Option<usize>,
+    /// Whether the headphones have something to play.
+    phones: bool,
+    /// The player that leads the others.
+    leader: Option<usize>,
+    /// The channel that hears the device's input.
+    input: Option<usize>,
+}
 
 /// What a player's face asks of its deck, on the mixer's channel `strip`.
 struct Asked {
@@ -181,7 +190,9 @@ impl App {
             place
         });
         let song = Some(self.tempo());
-        let deck = |strip| (self.set.players()).find(|&(at, _)| at == strip);
+        let input = self.views.faces.feed.heard();
+        let heard = |strip: usize| input != Some(strip);
+        let deck = |strip| (self.set.players()).find(|&(at, _)| at == strip && heard(at));
         let leader = self.views.faces.leader;
         self.views.faces.effect_tempo(|slot| match deck(slot) {
             Some((_, id)) => tempos[id],
@@ -234,20 +245,23 @@ impl App {
     /// Whether the mixer lets the player `id` through.
     fn airs(&mut self, id: usize) -> bool {
         let strip = self.set.players().find(|&(_, player)| player == id);
-        strip.is_some_and(|(strip, _)| desk::on_air(strip, self.views.faces.desk()))
+        let faces = &mut self.views.faces;
+        strip.is_some_and(|(strip, _)| {
+            faces.feed.heard() != Some(strip) && desk::on_air(strip, faces.desk())
+        })
     }
 
     /// The song's `patch` in the set as `mix` has it, with the decks that have
     /// a take. The mixer enters at rest, so that what moves it ramps, but for
-    /// the channels of the decks, which wait.
+    /// the channels of the decks and of the input, which wait.
     fn in_set(
         &self,
         patch: &Patch,
-        (strip, phones, leader): Mix,
+        mix: Mix,
         decks: &[Asked],
         desk: &[f32],
     ) -> Result<(Patch, Slots), String> {
-        let (mut patch, mut set) = mixed(patch.clone(), strip)?;
+        let (mut patch, mut set) = mixed(patch.clone(), mix.song)?;
         for &Asked { strip, id, .. } in decks {
             let Some(take) = &self.takes[id] else {
                 continue;
@@ -256,17 +270,20 @@ impl App {
             let bars = take.bars().map(|words| (GRID as u32, words));
             patch.modules[slot as usize].data.extend(bars);
         }
-        if let Some(leader) = leader {
+        if let Some(strip) = mix.input {
+            set.hear(&mut patch, strip)?;
+        }
+        if let Some(leader) = mix.leader {
             set.lead(&mut patch, leader as u8);
         }
         self.insert.join(&mut patch, &mut set);
-        patch.cue = phones.then_some((set.mixer, "phones_l", "phones_r"));
+        patch.cue = mix.phones.then_some((set.mixer, "phones_l", "phones_r"));
         let entered = self.link.set().is_some();
         let waits = |slot: u32, id: &str| {
             let channel = id.strip_prefix("ch").and_then(|id| id.bytes().next());
-            decks.iter().any(|deck| {
-                set.strips[deck.strip] == Some(slot) || channel == Some(b'1' + deck.strip as u8)
-            })
+            let mut waiting = decks.iter().map(|deck| deck.strip).chain(mix.input);
+            waiting
+                .any(|strip| set.strips[strip] == Some(slot) || channel == Some(b'1' + strip as u8))
         };
         let back = set.insert.map(|insert| insert.back);
         let ours =
@@ -311,11 +328,17 @@ impl App {
                 says: faces.transport(id, beat, tape),
             })
             .collect();
-        // An untouched mixer with no take costs nothing: the song plays as if
+        // An untouched mixer with no take and no input costs nothing: the song plays as if
         // it were alone.
         let strip = self.set.groover();
-        let works = !decks.is_empty() || strip.is_some() && faces.mixing();
-        let mix = works.then(|| (strip, !decks.is_empty() || faces.cueing(), leader));
+        let input = faces.feed.heard();
+        let works = !decks.is_empty() || input.is_some() || strip.is_some() && faces.mixing();
+        let mix = works.then(|| Mix {
+            song: strip,
+            phones: !decks.is_empty() || faces.cueing(),
+            leader,
+            input,
+        });
         let desk = mix.map_or_else(Vec::new, |_| faces.desk().to_vec());
         if let Some(&slot) = desk::find("bfx_slot").and_then(|i| desk.get(i)) {
             self.insert.follow(slot as usize);

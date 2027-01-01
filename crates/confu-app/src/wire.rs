@@ -117,6 +117,10 @@ pub mod input {
     /// in frames a second and milliseconds, `chooses: u32`, then each
     /// output's id and name, a length and text each.
     pub const OUTPUTS: u16 = 24;
+    /// The device's input for the mixer, for [`crate::App::input`]:
+    /// `open: u32, late: f32`, whether the page has it open, and how late it
+    /// is heard in milliseconds.
+    pub const INPUT: u16 = 28;
     /// A cap for the knobs, for [`crate::App::cap`]: `radius, x, y: f32`,
     /// its body's as shares of a frame, `cols, frames, turns, side: u32`,
     /// its id and name, a length and text each, then the pixels of its
@@ -258,6 +262,9 @@ pub mod output {
     /// Record the microphone for the sampler, for `ui_take`, or end that:
     /// `on: u32`.
     pub const MIC: u16 = 34;
+    /// Open the device's input for a channel of the mixer, for
+    /// [`super::input::INPUT`], or close it: `on: u32`.
+    pub const INPUT: u16 = 46;
     /// Render this song of drum strikes, laid out as [`EXPORT`]'s, and give
     /// its recording to `ui_take`.
     pub const SAMPLE_KIT: u16 = 35;
@@ -369,6 +376,9 @@ pub enum Host {
     Share(Share),
     /// How far the microphone's recording is.
     Mic(Mic),
+    /// How late the device's input is heard, or that it is closed, for
+    /// [`crate::App::input`].
+    Input(Option<f32>),
     /// Another tab has the song.
     Elsewhere,
     /// A recording's digest and its study, for [`crate::App::studied`].
@@ -543,6 +553,10 @@ impl Page {
                 (4, _, level) => Mic::Ends(level as f32 / 1000.0),
                 _ => return None,
             })),
+            input::INPUT => {
+                let (open, late) = (f.u32()? != 0, f.f32()?);
+                host.push(Host::Input(open.then_some(late)));
+            }
             input::PRESS => host.push(Host::Press(Timing {
                 pressed: f.f64()?,
                 frame: f.f64()?,
