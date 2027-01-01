@@ -7,6 +7,8 @@
 //! TPT structures stay stable under fast modulation, unlike direct-form
 //! biquads.
 
+use core::marker::PhantomData;
+
 use crate::math;
 
 /// Cutoff limits as fractions of the sample rate. `tan` diverges at 0.5.
@@ -292,54 +294,54 @@ impl Ladder {
     }
 }
 
-/// Four-pole transistor ladder with a `tanh` in every stage (after
-/// Huovilainen, DAFx 2004): each stage is a differential pair, so a stage
-/// integrates `tanh(in) − tanh(out)`, and the loop input is `tanh`'d too.
-/// Driving it hard thickens the low end and compresses resonance instead of
-/// clipping, which is the sound of an overdriven mixer into this filter.
-///
-/// Solved without a unit delay: each `tanh` is replaced by its secant gain
-/// `tanh(z)/z` at the stage's state, which leaves a linear ladder with four
-/// different stage gains that solves in closed form. Small signals see
-/// gains of 1, so the small-signal response is exactly [`Ladder`]'s at
-/// the same feedback ([`TransistorLadder::response_db`]).
+/// A four-pole ladder whose stages saturate as `C` says. Everything else, the
+/// tuning, the knobs and the curve a display draws, is the same for each.
 #[derive(Clone, Copy, Debug)]
-pub struct TransistorLadder {
+pub struct Saturating<C> {
     s: [f32; 4],
     g: f32,
     k: f32,
+    circuit: PhantomData<C>,
 }
 
-impl Default for TransistorLadder {
+/// How one circuit's stages saturate.
+pub trait Circuit {
+    /// How flat the saturated loop rings at full feedback, in cents: the
+    /// stages' large-signal gain drops as the oscillation grows, which
+    /// lowers its pitch.
+    const RING_FLAT_CENTS: f32;
+
+    /// One sample through the stages' states `s`, at the stage gain `g` and
+    /// the feedback `k`.
+    fn tick(s: &mut [f32; 4], g: f32, k: f32, x: f32) -> f32;
+}
+
+impl<C: Circuit> Default for Saturating<C> {
     fn default() -> Self {
         let mut f = Self {
             s: [0.0; 4],
             g: 0.0,
             k: 0.0,
+            circuit: PhantomData,
         };
         f.set(1_000.0, 0.0, 48_000.0);
         f
     }
 }
 
-impl TransistorLadder {
+impl<C: Circuit> Saturating<C> {
     /// Feedback at resonance 1, as [`Ladder`]: 5% above the linear
     /// threshold of 4, so a whistle blooms in a fraction of a second.
     pub const MAX_FEEDBACK: f32 = Ladder::MAX_FEEDBACK;
 
-    /// How flat the saturated loop rings at full feedback, in cents. The
-    /// stages' large-signal gain drops as the oscillation grows, which
-    /// lowers its pitch by 13–19 cents from 220 Hz to 1.76 kHz.
-    const RING_FLAT_CENTS: f32 = 15.75;
-
     /// The cutoff the stages run at: above the oscillation threshold it is
-    /// raised so the ring lands on `cutoff_hz` (within 3 cents over three
-    /// octaves). Below the threshold it is `cutoff_hz` exactly.
+    /// raised so the ring lands on `cutoff_hz` (within 3.1 cents over
+    /// three octaves). Below the threshold it is `cutoff_hz` exactly.
     #[inline]
     fn tuned_cutoff(cutoff_hz: f32, resonance: f32) -> f32 {
         let k = resonance.clamp(0.0, 1.0) * Self::MAX_FEEDBACK;
         let over = ((k - 4.0) / (Self::MAX_FEEDBACK - 4.0)).clamp(0.0, 1.0);
-        cutoff_hz * math::exp2(over * Self::RING_FLAT_CENTS / 1_200.0)
+        cutoff_hz * math::exp2(over * C::RING_FLAT_CENTS / 1_200.0)
     }
 
     /// Small-signal gain in dB (the ladder's linear response at its tuned
@@ -369,15 +371,41 @@ impl TransistorLadder {
     /// Processes one sample.
     #[inline]
     pub fn tick(&mut self, x: f32) -> f32 {
-        let g = self.g;
+        C::tick(&mut self.s, self.g, self.k, x)
+    }
+}
+
+/// Four-pole transistor ladder with a `tanh` in every stage (after
+/// Huovilainen, DAFx 2004): each stage is a differential pair, so a stage
+/// integrates `tanh(in) − tanh(out)`, and the loop input is `tanh`'d too.
+/// Driving it hard thickens the low end and compresses resonance instead of
+/// clipping, which is the sound of an overdriven mixer into this filter.
+///
+/// Solved without a unit delay: each `tanh` is replaced by its secant gain
+/// `tanh(z)/z` at the stage's state, which leaves a linear ladder with four
+/// different stage gains that solves in closed form. Small signals see
+/// gains of 1, so the small-signal response is exactly [`Ladder`]'s at
+/// the same feedback ([`TransistorLadder::response_db`]).
+pub type TransistorLadder = Saturating<Transistor>;
+
+/// The stages of a [`TransistorLadder`].
+#[derive(Clone, Copy, Debug)]
+pub struct Transistor;
+
+impl Circuit for Transistor {
+    /// 13–19 cents from 220 Hz to 1.76 kHz.
+    const RING_FLAT_CENTS: f32 = 15.75;
+
+    #[inline]
+    fn tick(s: &mut [f32; 4], g: f32, k: f32, x: f32) -> f32 {
         // Secant gains at the current states; t[0] is the loop input's,
         // estimated from the previous output.
         let t = [
-            math::tanh_gain(x - self.k * self.s[3]),
-            math::tanh_gain(self.s[0]),
-            math::tanh_gain(self.s[1]),
-            math::tanh_gain(self.s[2]),
-            math::tanh_gain(self.s[3]),
+            math::tanh_gain(x - k * s[3]),
+            math::tanh_gain(s[0]),
+            math::tanh_gain(s[1]),
+            math::tanh_gain(s[2]),
+            math::tanh_gain(s[3]),
         ];
         // Stage i: y = a·y_prev + b, with a = g·t[i] / (1 + g·t[i+1]).
         let mut a = [0.0f32; 4];
@@ -385,16 +413,16 @@ impl TransistorLadder {
         for i in 0..4 {
             let den = 1.0 + g * t[i + 1];
             a[i] = g * t[i] / den;
-            b[i] = self.s[i] / den;
+            b[i] = s[i] / den;
         }
         // y4 = A·u + B, with u = x − k·y4 entering the first stage.
         let big_a = a[0] * a[1] * a[2] * a[3];
         let big_b = ((b[0] * a[1] + b[1]) * a[2] + b[2]) * a[3] + b[3];
-        let y4 = (big_a * x + big_b) / (1.0 + self.k * big_a);
-        let mut input = x - self.k * y4;
+        let y4 = (big_a * x + big_b) / (1.0 + k * big_a);
+        let mut input = x - k * y4;
         for i in 0..4 {
             let y = a[i] * input + b[i];
-            self.s[i] = flush(2.0 * y - self.s[i]);
+            s[i] = flush(2.0 * y - s[i]);
             input = y;
         }
         input
@@ -414,16 +442,13 @@ impl TransistorLadder {
 /// secant gain at the stage's current difference (input estimate minus
 /// state), leaving a linear cascade that solves in closed form. Small
 /// signals match [`Ladder`] exactly.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct OtaLadder {
-    s: [f32; 4],
-    g: f32,
-    k: f32,
-}
+pub type OtaLadder = Saturating<Ota>;
 
-impl OtaLadder {
-    /// Feedback at resonance 1: as [`Ladder`].
-    pub const MAX_FEEDBACK: f32 = Ladder::MAX_FEEDBACK;
+/// The stages of an [`OtaLadder`].
+#[derive(Clone, Copy, Debug)]
+pub struct Ota;
+
+impl Ota {
     /// Input level at which a stage's difference starts to saturate
     /// (`tanh(d / HEADROOM)·HEADROOM`): a full-scale saw stays nearly linear.
     const HEADROOM: f32 = 4.0;
@@ -432,56 +457,25 @@ impl OtaLadder {
     /// stage, keeps the four stages equally loaded, so the ring stays in
     /// tune.
     const FEEDBACK_LEVEL: f32 = 1.0;
-    /// How flat the saturated loop rings at full feedback, in cents: the
-    /// stages' secant gains drop with the ring's level, 14–20 cents from
-    /// 220 Hz to 1.76 kHz; raising the cutoff by this lands it within
-    /// 3.1 cents.
+}
+
+impl Circuit for Ota {
+    /// 14–20 cents from 220 Hz to 1.76 kHz.
     const RING_FLAT_CENTS: f32 = 16.75;
 
     #[inline]
-    fn tuned_cutoff(cutoff_hz: f32, resonance: f32) -> f32 {
-        let k = resonance.clamp(0.0, 1.0) * Self::MAX_FEEDBACK;
-        let over = ((k - 4.0) / (Self::MAX_FEEDBACK - 4.0)).clamp(0.0, 1.0);
-        cutoff_hz * math::exp2(over * Self::RING_FLAT_CENTS / 1_200.0)
-    }
-
-    /// Small-signal gain in dB: what a display draws.
-    pub fn response_db(cutoff_hz: f32, resonance: f32, freq_hz: f32, sample_rate: f32) -> f32 {
-        Ladder::response_db(
-            Self::tuned_cutoff(cutoff_hz, resonance),
-            resonance,
-            freq_hz,
-            sample_rate,
-        )
-    }
-
-    /// Sets cutoff and resonance (`0..=1`; self-oscillation from about 0.95).
-    #[inline]
-    pub fn set(&mut self, cutoff_hz: f32, resonance: f32, sample_rate: f32) {
-        self.g = prewarp(Self::tuned_cutoff(cutoff_hz, resonance), sample_rate);
-        self.k = resonance.clamp(0.0, 1.0) * Self::MAX_FEEDBACK;
-    }
-
-    /// Clears the internal state.
-    pub fn reset(&mut self) {
-        self.s = [0.0; 4];
-    }
-
-    /// Processes one sample.
-    #[inline]
-    pub fn tick(&mut self, x: f32) -> f32 {
-        let g = self.g;
+    fn tick(s: &mut [f32; 4], g: f32, k: f32, x: f32) -> f32 {
         // Secant gains: the feedback's at the last state, each stage's at
         // its estimated difference. The four stages side by side.
-        let k = self.k * math::tanh_gain(self.s[3] / Self::FEEDBACK_LEVEL);
-        let from = [x - k * self.s[3], self.s[0], self.s[1], self.s[2]];
+        let k = k * math::tanh_gain(s[3] / Self::FEEDBACK_LEVEL);
+        let from = [x - k * s[3], s[0], s[1], s[2]];
         let mut a = [0.0f32; 4];
         let mut b = [0.0f32; 4];
         for i in 0..4 {
-            let (n, d) = math::tanh_ratio((from[i] - self.s[i]) * (1.0 / Self::HEADROOM));
+            let (n, d) = math::tanh_ratio((from[i] - s[i]) * (1.0 / Self::HEADROOM));
             let part = 1.0 / (d + g * n);
             a[i] = g * n * part;
-            b[i] = self.s[i] * d * part;
+            b[i] = s[i] * d * part;
         }
         let big_a = a[0] * a[1] * a[2] * a[3];
         let big_b = ((b[0] * a[1] + b[1]) * a[2] + b[2]) * a[3] + b[3];
@@ -489,7 +483,7 @@ impl OtaLadder {
         let mut input = x - k * y4;
         for i in 0..4 {
             let y = a[i] * input + b[i];
-            self.s[i] = flush(2.0 * y - self.s[i]);
+            s[i] = flush(2.0 * y - s[i]);
             input = y;
         }
         input
