@@ -38,6 +38,9 @@
 //! - `output` names a slot and one or two output ports (one is copied to both
 //!   channels). Optional `cue` and `record` use the same syntax. A missing
 //!   cue is silent and a missing record route follows program.
+//! - Optional `input` names, in the same way, the slot and one or two input
+//!   ports that hear what the host's own input brings, beside their cables;
+//!   one port hears its left side.
 //! - Optional `carry`, `[[old slot, new slot], ...]`, makes loading a live
 //!   edit of the running graph: those modules keep their state and the
 //!   transport keeps playing (`Engine::replace`). Carried modules keep their
@@ -155,6 +158,17 @@ pub struct PatchOutput {
     pub right: usize,
 }
 
+/// Which inputs hear the host's stereo input.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PatchInput {
+    /// Slot.
+    pub slot: usize,
+    /// Input port for the left channel.
+    pub left: usize,
+    /// Input port for the right channel.
+    pub right: usize,
+}
+
 /// A complete patch.
 #[derive(Clone, Debug)]
 pub struct Patch {
@@ -172,6 +186,8 @@ pub struct Patch {
     pub cue: Option<PatchOutput>,
     /// Capture source. If absent, capture follows stereo program.
     pub record: Option<PatchOutput>,
+    /// Who hears the host's input, if anyone.
+    pub input: Option<PatchInput>,
     /// Live edit: `(old slot, new slot)` of modules that keep running.
     /// `None` loads fresh and stops the transport.
     pub carry: Option<Vec<(usize, usize)>>,
@@ -278,7 +294,7 @@ impl Patch {
             cables.push(cable);
         }
 
-        let stereo = |bus: &str| -> Result<Option<PatchOutput>, String> {
+        let stereo = |bus: &str, of: Port| -> Result<Option<[usize; 3]>, String> {
             let Some(v) = root.get(bus).filter(|v| !matches!(v, Value::Null)) else {
                 return Ok(None);
             };
@@ -292,15 +308,19 @@ impl Patch {
                 let name = parts[i]
                     .as_str()
                     .ok_or_else(|| format!("`{bus}` ports must be strings"))?;
-                output_port(module.descriptor, name)
+                of(module.descriptor, name)
             };
             let left = port(1)?;
             let right = if parts.len() == 3 { port(2)? } else { left };
-            Ok(Some(PatchOutput { slot, left, right }))
+            Ok(Some([slot, left, right]))
         };
-        let output = stereo("output")?;
-        let cue = stereo("cue")?;
-        let record = stereo("record")?;
+        let out = |bus| {
+            let ports = stereo(bus, output_port)?;
+            Ok::<_, String>(ports.map(|[slot, left, right]| PatchOutput { slot, left, right }))
+        };
+        let (output, cue, record) = (out("output")?, out("cue")?, out("record")?);
+        let input = stereo("input", input_port)?;
+        let input = input.map(|[slot, left, right]| PatchInput { slot, left, right });
 
         let carry = match root.get("carry") {
             None | Some(Value::Null) => None,
@@ -389,6 +409,7 @@ impl Patch {
             output,
             cue,
             record,
+            input,
             carry,
             midi,
         })
@@ -440,6 +461,9 @@ fn endpoint(v: Option<&Value>) -> Result<(usize, &str), String> {
     let port = parts[1].as_str().ok_or("cable port must be a string")?;
     Ok((slot_number(parts.first())?, port))
 }
+
+/// Finds a port of a module by its name.
+type Port = fn(&ModuleDescriptor, &str) -> Result<usize, String>;
 
 fn output_port(d: &ModuleDescriptor, name: &str) -> Result<usize, String> {
     d.outputs

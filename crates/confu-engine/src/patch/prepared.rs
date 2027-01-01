@@ -19,13 +19,11 @@ impl Writer {
         Ok(())
     }
 
-    fn stereo(&mut self, output: Option<PatchOutput>) -> Result<()> {
-        self.word(output.map_or(NONE, |out| out.slot))?;
-        if let Some(out) = output {
-            self.word(out.left)?;
-            self.word(out.right)?;
+    fn stereo(&mut self, bus: Option<[usize; 3]>) -> Result<()> {
+        match bus {
+            Some(bus) => bus.into_iter().try_for_each(|n| self.word(n)),
+            None => self.word(NONE),
         }
-        Ok(())
     }
 
     fn float(&mut self, n: f32) {
@@ -106,7 +104,7 @@ impl Patch {
         &self,
         factory: &dyn ModuleFactory,
     ) -> core::result::Result<Vec<u8>, &'static str> {
-        let stereo_buses = self.cue.is_some() || self.record.is_some();
+        let stereo_buses = self.cue.is_some() || self.record.is_some() || self.input.is_some();
         let magic = if stereo_buses { BUS_MAGIC } else { MAGIC };
         let mut w = Writer(magic.to_vec());
         w.double(self.tempo);
@@ -177,10 +175,12 @@ impl Patch {
                 w.word(field)?;
             }
         }
-        w.stereo(self.output)?;
+        let out = |bus: Option<PatchOutput>| bus.map(|out| [out.slot, out.left, out.right]);
+        w.stereo(out(self.output))?;
         if stereo_buses {
-            w.stereo(self.cue)?;
-            w.stereo(self.record)?;
+            w.stereo(out(self.cue))?;
+            w.stereo(out(self.record))?;
+            w.stereo(self.input.map(|to| [to.slot, to.left, to.right]))?;
         }
         w.word(self.carry.as_ref().map_or(NONE, Vec::len))?;
         if let Some(pairs) = &self.carry {
@@ -374,23 +374,30 @@ impl Patch {
                 Err(BAD)
             }
         })?;
-        let mut stereo = || {
+        let mut stereo = |ports: fn(&ModuleDescriptor) -> usize| {
             let slot = r.word()?;
             if slot == NONE {
                 return Ok(None);
             }
             let (left, right) = (r.word()?, r.word()?);
-            let count = descriptor(slot)?.outputs.len();
+            let count = ports(descriptor(slot)?);
             if left >= count || right >= count {
                 return Err(BAD);
             }
-            Ok(Some(PatchOutput { slot, left, right }))
+            Ok(Some([slot, left, right]))
         };
-        let output = stereo()?;
-        let (cue, record) = if stereo_buses {
-            (stereo()?, stereo()?)
+        let mut out = || {
+            let ports = stereo(|d| d.outputs.len())?;
+            Ok(ports.map(|[slot, left, right]| PatchOutput { slot, left, right }))
+        };
+        let output = out()?;
+        let (cue, record, input) = if stereo_buses {
+            let (cue, record) = (out()?, out()?);
+            let input = stereo(|d| d.inputs.len())?;
+            let input = input.map(|[slot, left, right]| PatchInput { slot, left, right });
+            (cue, record, input)
         } else {
-            (None, None)
+            (None, None, None)
         };
         let count = r.word()?;
         let carry = if count == NONE {
@@ -473,6 +480,7 @@ impl Patch {
                 output,
                 cue,
                 record,
+                input,
                 carry,
                 midi,
             },

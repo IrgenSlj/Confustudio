@@ -43,6 +43,7 @@
 #![allow(unsafe_code, reason = "the C ABI the worklet calls, over a raw handle")]
 
 mod capture;
+mod ear;
 mod midi;
 mod pages;
 mod recall;
@@ -93,6 +94,8 @@ pub struct Web {
     outputs: Vec<Vec<f32>>,
     /// The headphones have outputs of their own ([`confu_apart`]).
     apart: bool,
+    /// What the device's input brings.
+    ear: ear::Ear,
     /// Frames the last [`confu_process`] rendered and no
     /// [`confu_timed`] has timed yet.
     untimed: usize,
@@ -145,6 +148,7 @@ pub extern "C" fn confu_create(sample_rate: f32, block: u32) -> *mut Web {
         sample_rate,
         outputs: vec![vec![0.0; block]; channels],
         apart: false,
+        ear: ear::Ear::new(block),
         untimed: 0,
         timing: Timing::default(),
         overload: Overload::default(),
@@ -379,9 +383,11 @@ pub unsafe extern "C" fn confu_process(web: *mut Web, frames: u32) -> u32 {
     let n = (frames as usize).min(left.len());
     let (left, right) = (&mut left[..n], &mut right[..n]);
     let (phones_l, phones_r) = (&mut phones_l[..n], &mut phones_r[..n]);
-    let monitoring = web
-        .engine
-        .process_with_cue([left, right], [phones_l, phones_r]);
+    let (program, cue) = ([&mut *left, &mut *right], [&mut *phones_l, &mut *phones_r]);
+    let monitoring = match web.ear.block(n) {
+        Some(input) => web.engine.process_live(input, program, cue),
+        None => web.engine.process_with_cue(program, cue),
+    };
     for (peak, side) in web.peak.iter_mut().zip([&*left, &*right]) {
         *peak = side.iter().fold(*peak, |m, x| m.max(x.abs()));
     }
@@ -470,6 +476,33 @@ pub unsafe extern "C" fn confu_apart(web: *mut Web, apart: u32) {
     // SAFETY: the caller passes a live engine, used by one thread.
     if let Some(web) = unsafe { web.as_mut() } {
         web.apart = apart != 0;
+    }
+}
+
+/// Where the samples of the device's input go, `side` 0 the left and 1 the
+/// right, as many as the block size; null past them. [`confu_hear`] says that
+/// they are there.
+///
+/// # Safety
+/// `web` comes from [`confu_create`] and is live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn confu_ear(web: *mut Web, side: u32) -> *mut f32 {
+    // SAFETY: the caller passes a live engine, used by one thread.
+    unsafe { web.as_mut() }
+        .and_then(|web| web.ear.side(side as usize))
+        .map_or(core::ptr::null_mut(), <[f32]>::as_mut_ptr)
+}
+
+/// The next block hears the input's `sides` written into [`confu_ear`]: 1 is
+/// heard on both sides. Without a call it hears none.
+///
+/// # Safety
+/// `web` comes from [`confu_create`] and is live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn confu_hear(web: *mut Web, sides: u32) {
+    // SAFETY: the caller passes a live engine, used by one thread.
+    if let Some(web) = unsafe { web.as_mut() } {
+        web.ear.hear(sides);
     }
 }
 

@@ -48,6 +48,8 @@ pub struct Patch {
     pub cue: Option<StereoOutput>,
     /// Optional capture source. The program output is the default.
     pub record: Option<StereoOutput>,
+    /// The slot and its left and right ports that hear the host's input.
+    pub input: Option<StereoOutput>,
     /// The tracks MIDI input plays, in track order.
     pub midi: Vec<Route>,
 }
@@ -299,6 +301,7 @@ impl Patch {
         }
         fields.extend(self.cue.map(|out| ("cue", stereo(out))));
         fields.extend(self.record.map(|out| ("record", stereo(out))));
+        fields.extend(self.input.map(|to| ("input", stereo(to))));
         if !self.assets.is_empty() {
             fields.push((
                 "assets",

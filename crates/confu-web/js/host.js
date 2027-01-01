@@ -309,6 +309,7 @@ export class Audio {
     node.port.onmessage = (e) => this.receive(node, e.data);
     node.onprocessorerror = () => node === this.node && this.recover(WORDS.AUDIO_FAILED);
     this.output.connect(node);
+    this.input?.connect(node);
     this.node = node;
     this.setMode(this.mode);
     this.watchStatus();
@@ -323,11 +324,19 @@ export class Audio {
 
   makeNode(processorOptions) {
     return new AudioWorkletNode(this.context, 'confu', {
-      numberOfInputs: 0,
+      numberOfInputs: 1,
       numberOfOutputs: 2,
       outputChannelCount: [2, 4],
       processorOptions,
     });
+  }
+
+  /** Brings `input` (input.js) to the engine, in place of the one it heard,
+   * or none. The song loaded says where it goes. */
+  hearInput(input) {
+    if (this.input !== input) this.input?.close();
+    this.input = input;
+    if (this.node) input?.connect(this.node);
   }
 
   receive(node, m) {
@@ -748,6 +757,7 @@ export class Audio {
   close() {
     this.stopWatching();
     this.output.close();
+    this.hearInput(undefined);
     this.uploading?.reject(new Error(WORDS.TAKE_CLOSED));
     this.uploading = undefined;
     if (this.node) retire(this.node);

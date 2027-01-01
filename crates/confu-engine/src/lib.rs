@@ -74,7 +74,7 @@ use samples::Asset;
 
 /// The JSON reader patches are parsed with.
 pub use confu_json as json;
-pub use patch::{Cable, MAX_SLOTS, Patch, PatchOutput, PreparedPatch};
+pub use patch::{Cable, MAX_SLOTS, Patch, PatchInput, PatchOutput, PreparedPatch};
 pub use receive::{MIDI_HELD, MIDI_INPUTS, MPE, Route};
 pub use redraw::{MISFIT, Redraw};
 pub use stage::{Graph, Refused, Stager, Staging};
@@ -206,6 +206,8 @@ pub struct Engine {
     output: Option<PatchOutput>,
     cue: Option<PatchOutput>,
     record: Option<PatchOutput>,
+    /// Who hears the host's input.
+    input: Option<PatchInput>,
     /// How late the program output is against the sequencers' clock: the
     /// playhead and the click wait this long (B5).
     latency: usize,
@@ -275,6 +277,7 @@ impl Engine {
             output: None,
             cue: None,
             record: None,
+            input: None,
             latency: 0,
             latency_ambiguous: false,
             transport: Transport {
@@ -376,7 +379,7 @@ impl Engine {
             max_block: u32::try_from(self.max_block).unwrap_or(u32::MAX),
             memory_pages: hello::memory_pages(),
             outputs: 4,
-            inputs: 0,
+            inputs: 2,
         }
     }
 

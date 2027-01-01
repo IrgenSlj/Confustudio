@@ -201,6 +201,10 @@ export class FakeAudioContext extends EventTarget {
     this.setState('suspended');
   }
 
+  createMediaStreamSource(stream) {
+    return new FakeSource(stream);
+  }
+
   async suspend() {
     this.setState('suspended');
   }
@@ -219,7 +223,7 @@ export class FakeAudioContext extends EventTarget {
         if (node.dead || node.done) continue;
         const blocks = node.channels.map((count) => Array.from({ length: count }, () => new Float32Array(q)));
         try {
-          node.done = !node.processor.process(node.inputs ?? [], blocks, {});
+          node.done = !node.processor.process(node.inputs ?? node.heard(this.frame, q), blocks, {});
         } catch (error) {
           node.dead = true;
           node.error = error;
@@ -249,6 +253,7 @@ export class FakeAudioWorkletNode {
     this.onprocessorerror = null;
     /** The channels of each of its outputs. */
     this.channels = Array.from({ length: options.numberOfOutputs ?? 1 }, (_, n) => options.outputChannelCount?.[n] ?? 2);
+    this.sources = Array.from({ length: options.numberOfInputs ?? 1 }, () => undefined);
     context.nodes.push(this);
     const Processor = context.scope.__processors.get(name);
     context.scope.__port = worklet;
@@ -264,9 +269,51 @@ export class FakeAudioWorkletNode {
     destination.cables.push([this, output]);
   }
 
+  /** What comes in on each input: no channel where nothing is connected. */
+  heard(frame, frames) {
+    return this.sources.map((source) => source?.block(frame, frames) ?? []);
+  }
+
   disconnect() {
     const { destination } = this.context;
     destination.cables = destination.cables.filter(([node]) => node !== this);
+  }
+}
+
+/** A stream from an input device: `sound(frame, side)` on each of `channels`. */
+export class FakeStream {
+  constructor(sound, { channels = 2, latency = 0 } = {}) {
+    Object.assign(this, { sound, channels });
+    this.track = { stopped: false, getSettings: () => ({ latency }), stop: () => (this.track.stopped = true) };
+  }
+
+  getTracks() {
+    return [this.track];
+  }
+}
+
+/** A stream's way into the graph. */
+class FakeSource {
+  constructor(stream) {
+    this.stream = stream;
+    this.nodes = new Set();
+  }
+
+  connect(node) {
+    if (!node.sources.length) throw new DOMException('no such input', 'IndexSizeError');
+    node.sources[0] = this;
+    this.nodes.add(node);
+    return node;
+  }
+
+  disconnect() {
+    for (const node of this.nodes) node.sources[0] = undefined;
+    this.nodes.clear();
+  }
+
+  block(frame, frames) {
+    const { sound, channels, track } = this.stream;
+    return Array.from({ length: channels }, (_, side) => Float32Array.from({ length: frames }, (_, i) => (track.stopped ? 0 : sound(frame + i, side))));
   }
 }
 

@@ -368,3 +368,40 @@ fn studio_default_set_nulls_at_rest() {
         mixed[..mixed.len().min(own.len())]
     );
 }
+
+#[test]
+fn an_input_is_heard_on_its_channel_once_the_fader_is_up_and_moves_nothing_else() {
+    let project = Project::factory();
+    let song = compile(&project, Cue::first(&project));
+    let (mut patch, mut slots) = mixed(song.clone(), Some(0)).unwrap();
+    let head = slots.hear(&mut patch, 2).unwrap();
+    assert_eq!(slots.strips[2], Some(head));
+    assert!(slots.hear(&mut patch, 4).is_err(), "no such channel");
+    let fader = |patch: &mut confu_graph::Patch, up: f64| {
+        let params = &mut patch.modules[slots.mixer as usize].params;
+        params.insert("ch3_fader".to_owned(), up);
+    };
+    fader(&mut patch, 0.0);
+    let parse = |patch: &confu_graph::Patch| Patch::from_json(&patch.to_json(), &MODULES).unwrap();
+    let mut closed = Engine::with_patch(&MODULES, RATE as f32, 128, &parse(&patch));
+    fader(&mut patch, 1.0);
+    let mut open = Engine::with_patch(&MODULES, RATE as f32, 128, &parse(&patch));
+    let mut plain = Engine::with_patch(&MODULES, RATE as f32, 128, &parse(&song));
+    for engine in [&mut closed, &mut open, &mut plain] {
+        engine.play();
+    }
+    let input = [[0.125; FRAMES], [-0.125; FRAMES]];
+    let live = |engine: &mut Engine| {
+        let mut out = [[0.0; FRAMES]; 4];
+        let [l, r, cl, cr] = &mut out;
+        engine.process_live([&input[0], &input[1]], [l, r], [cl, cr]);
+        [out[0], out[1]]
+    };
+    let mut louder = false;
+    for _ in 0..40 {
+        let song = live(&mut plain);
+        assert_eq!(live(&mut closed), song, "closed, it changes no sample");
+        louder |= live(&mut open) != song;
+    }
+    assert!(louder);
+}

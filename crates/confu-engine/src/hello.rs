@@ -308,7 +308,7 @@ mod tests {
         assert_eq!(hello.sample_rate, 44_100.0);
         assert_eq!(hello.max_block, 256);
         assert_eq!(hello.flags, FLAGS);
-        assert_eq!((hello.outputs, hello.inputs), (4, 0), "program and cue");
+        assert_eq!((hello.outputs, hello.inputs), (4, 2), "program and cue");
         assert_eq!(
             check(&hello, &Host::new(44_100.0)),
             Ok(()),

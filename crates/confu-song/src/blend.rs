@@ -166,7 +166,7 @@ pub fn mixed(mut patch: Patch, strip: Option<usize>) -> Result<(Patch, Slots), S
         insert: None,
     };
     if let Some(strip) = strip {
-        slots.feed(&mut patch, gb1, strip)?;
+        slots.feed(&mut patch, Some(gb1), strip)?;
     }
     Ok((patch, slots))
 }
@@ -179,19 +179,20 @@ fn add(patch: &mut Patch, kind: &'static str) -> u32 {
 }
 
 impl Slots {
-    /// Cables a stereo source to the head of the channel `strip`, and that to
-    /// the mixer.
+    /// Cables a stereo source, if it is one in the patch, to the head of the
+    /// channel `strip`, and that to the mixer.
     fn feed(
         &mut self,
         patch: &mut Patch,
-        from: [Endpoint; 2],
+        from: Option<[Endpoint; 2]>,
         strip: usize,
     ) -> Result<u32, String> {
         let ports = STRIPS.get(strip).ok_or("The mixer has four strips.")?;
         let head = add(patch, "confu.clubstrip");
-        for ((from, side), port) in from.into_iter().zip(["l", "r"]).zip(*ports) {
-            let through = [(from, (head, side)), ((head, side), (self.mixer, port))];
-            patch.cables.extend(through);
+        for (i, (side, port)) in ["l", "r"].into_iter().zip(*ports).enumerate() {
+            let source = from.map(|from| (from[i], (head, side)));
+            patch.cables.extend(source);
+            patch.cables.push(((head, side), (self.mixer, port)));
         }
         self.strips[strip] = Some(head);
         Ok(head)
@@ -223,12 +224,19 @@ impl Slots {
             .map(|bytes| f64::from(u16::from_le_bytes([bytes[0], bytes[1]])))
             .collect();
         patch.modules[slot as usize].data.push((0, words));
-        let head = self.feed(patch, [(slot, "l"), (slot, "r")], strip)?;
+        let head = self.feed(patch, Some([(slot, "l"), (slot, "r")]), strip)?;
         for to in [(head, "tempo"), (self.mixer, TEMPOS[strip])] {
             patch.cables.push(((slot, "tempo"), to));
         }
         self.decks[strip] = Some(Player { id, slot });
         Ok(slot)
+    }
+
+    /// Brings the host's input in on the channel `strip`. A patch has one.
+    pub fn hear(&mut self, patch: &mut Patch, strip: usize) -> Result<u32, String> {
+        let head = self.feed(patch, None, strip)?;
+        patch.input = Some((head, "l", "r"));
+        Ok(head)
     }
 
     /// Puts the pedals `on`, as the document they are in compiled to `rack`,

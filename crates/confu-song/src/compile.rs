@@ -632,6 +632,7 @@ fn compile_as(project: &Project, cue: Cue, live: bool) -> Patch {
         output: (output.0.0, output.0.1, right.1),
         cue: None,
         record: None,
+        input: None,
         midi,
     }
 }

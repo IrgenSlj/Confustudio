@@ -204,9 +204,13 @@ taps, N inputs and MIDI out; the host maps ports to devices.
   longer reaches the speakers. The engine's node has two outputs, made
   once: a stereo one, and one of four channels with the cue on 3–4, which
   plays where the device has four. Four sent to two would mix the cue
-  into the room. The click goes where the headphones are. Input with echo cancellation, noise
-  suppression and gain control off; the audio session switches to
-  play-and-record while input is armed.
+  into the room. The click goes where the headphones are.
+- Input in the browser: one stereo pair at most, with echo cancellation,
+  noise suppression and gain control off; the audio session switches to
+  play-and-record while input is armed. The node takes it from the start,
+  so arming one rebuilds nothing. A patch's `input` names the two input
+  ports that hear it, an MX-1 channel's head like any source: it arrives
+  there undelayed, and waits with the others where paths are latent.
 - Route loss: a device that goes suspends the context and fires `error`;
   the browser moves nothing. The host moves the audio to the system's
   device with a notice, and back on `devicechange` when the chosen one

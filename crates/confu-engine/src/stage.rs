@@ -59,6 +59,7 @@ pub struct Graph {
     output: Option<PatchOutput>,
     cue: Option<PatchOutput>,
     record: Option<PatchOutput>,
+    input: Option<PatchInput>,
     /// How late the program output is against the sequencers' clock, and
     /// each slot's.
     latency: usize,
@@ -225,6 +226,11 @@ impl Engine {
             c.wiring.later.follow(&slot.later);
             core::mem::swap(&mut slot.later, &mut c.wiring.later);
             slot.connected_inputs = c.wiring.connected_inputs;
+            // The host's input comes to it or leaves it.
+            let heard = self.input.filter(|to| to.slot == c.from);
+            let hears = graph.input.filter(|to| to.slot == c.to);
+            let ports = |to: PatchInput| [to.left, to.right];
+            slot.seam.due |= heard.map(ports) != hears.map(ports);
             // Modulation always follows the new patch; an unchanged spec
             // keeps its held values, so nothing jumps off-grid.
             let same = slot.modulation.len() == c.modulation.len()
@@ -255,6 +261,7 @@ impl Engine {
                 self.midi.take(slot.module.as_mut(), self.frame);
             }
         }
+        self.input = graph.input;
         self.sew(graph);
         self.output = graph.output;
         core::mem::swap(&mut self.latency, &mut graph.latency);
@@ -362,7 +369,9 @@ impl Engine {
                 Some(0)
             };
             // A new pedal in a running sound begins from silence.
-            let begins = fresh && late.is_some() && !slot.seam.sums;
+            // So does one that hears the host, which may sound already.
+            let hosted = self.input.is_some_and(|to| to.slot == i);
+            let begins = fresh && (hosted || late.is_some() && !slot.seam.sums);
             if let Some(slot) = self.slots[i].as_mut()
                 && (core::mem::take(&mut slot.seam.due) || joined || begins)
             {
@@ -462,6 +471,11 @@ impl Stager {
                 ..Wiring::default()
             })
             .collect();
+        if let Some(to) = patch.input
+            && let Some(w) = wiring.get_mut(to.slot)
+        {
+            w.connected_inputs |= 1 << to.left | 1 << to.right;
+        }
         for cable in &patch.cables {
             match *cable {
                 Cable::Audio { from, to } => {
@@ -535,6 +549,7 @@ impl Stager {
                 ambiguous: false,
                 cue: patch.cue,
                 record: patch.record,
+                input: patch.input,
                 tempo: patch.tempo,
                 meter: patch.meter,
                 live: patch.carry.is_some(),

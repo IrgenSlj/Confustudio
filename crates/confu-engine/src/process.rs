@@ -10,7 +10,20 @@ impl Engine {
     /// Renders stereo audio. `left` and `right` must have equal lengths.
     /// Realtime-safe: never allocates.
     pub fn process(&mut self, left: &mut [f32], right: &mut [f32]) {
-        self.render_outputs([left, right], None, None);
+        self.render_outputs(None, [left, right], None, None);
+    }
+
+    /// [`Engine::process_with_cue`] while the host's input brings `input`, as
+    /// long as the program, to the module the patch names for it.
+    pub fn process_live(
+        &mut self,
+        input: [&[f32]; 2],
+        program: [&mut [f32]; 2],
+        cue: [&mut [f32]; 2],
+    ) -> bool {
+        let has_cue = self.cue.is_some();
+        self.render_outputs(Some(input), program, has_cue.then_some(cue), None);
+        has_cue
     }
 
     /// Renders program and monitor cue from the same clock, without
@@ -18,7 +31,7 @@ impl Engine {
     /// untouched when the graph has no cue bus.
     pub fn process_with_cue(&mut self, program: [&mut [f32]; 2], cue: [&mut [f32]; 2]) -> bool {
         let has_cue = self.cue.is_some();
-        self.render_outputs(program, has_cue.then_some(cue), None);
+        self.render_outputs(None, program, has_cue.then_some(cue), None);
         has_cue
     }
 
@@ -31,11 +44,12 @@ impl Engine {
         cue: [&mut [f32]; 2],
         record: [&mut [f32]; 2],
     ) {
-        self.render_outputs(program, Some(cue), Some(record));
+        self.render_outputs(None, program, Some(cue), Some(record));
     }
 
     fn render_outputs(
         &mut self,
+        input: Option<[&[f32]; 2]>,
         [left, right]: [&mut [f32]; 2],
         mut cue: Option<[&mut [f32]; 2]>,
         mut record: Option<[&mut [f32]; 2]>,
@@ -49,6 +63,9 @@ impl Engine {
                 "channel lengths differ"
             );
         }
+        for side in input.iter().flatten() {
+            assert_eq!(side.len(), frames, "channel lengths differ");
+        }
         let mut done = 0;
         while done < left.len() {
             if self.metronome.finish(self.frame) {
@@ -59,7 +76,10 @@ impl Engine {
                 // Split the block so playback starts on its exact frame.
                 n = n.min(usize::try_from(left).unwrap_or(usize::MAX).max(1));
             }
-            self.process_block(n);
+            self.process_block(
+                n,
+                input.map(|sides| sides.map(|side| &side[done..done + n])),
+            );
             let transport = self.transport;
             self.metronome
                 .render(self.frame - n as u64, n, done, &transport, &self.meter);
@@ -92,7 +112,7 @@ impl Engine {
         }
     }
 
-    fn process_block(&mut self, n: usize) {
+    fn process_block(&mut self, n: usize, input: Option<[&[f32]; 2]>) {
         let midi_start = self.midi.len();
         let steady = self.start_block(n);
         self.take_due(n);
@@ -102,7 +122,8 @@ impl Engine {
             // Move the slot out so the others stay readable. Moving a `Slot`
             // copies a few pointers; nothing is allocated.
             if let Some(mut slot) = self.slots[i].take() {
-                self.run_slot(i, &mut slot, n, steady);
+                let input = self.input.filter(|to| to.slot == i).zip(input);
+                self.run_slot(i, &mut slot, n, steady, input);
                 self.slots[i] = Some(slot);
             }
         }
@@ -212,14 +233,25 @@ impl Engine {
         }
     }
 
-    /// Renders `n` frames of `slot`, which stands in `self.slots[i]`.
-    fn run_slot(&mut self, i: usize, slot: &mut Slot, n: usize, steady: bool) {
+    /// Renders `n` frames of `slot`, which stands in `self.slots[i]` and hears
+    /// `input` from the host.
+    fn run_slot(
+        &mut self,
+        i: usize,
+        slot: &mut Slot,
+        n: usize,
+        steady: bool,
+        input: Option<(PatchInput, [&[f32]; 2])>,
+    ) {
         let transport = self.transport;
         // MIDI sent between blocks (a reset) plays at the block's start,
         // whether or not the module runs.
         self.midi.take(slot.module.as_mut(), self.frame);
 
-        let quiet = slot.gather(i, &self.slots, n);
+        let mut quiet = slot.gather(i, &self.slots, n);
+        if let Some((to, sides)) = input {
+            quiet &= slot.hear([to.left, to.right], sides);
+        }
         let quiet = !slot.mend_inputs(&self.slots, n) && quiet;
         self.gather_events(i, slot, n);
         slot.events_out.clear();

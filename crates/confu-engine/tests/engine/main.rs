@@ -7,6 +7,7 @@ mod counters;
 mod fine;
 mod graph;
 mod heard;
+mod input;
 mod lanes;
 mod live;
 mod meter;

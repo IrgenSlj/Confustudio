@@ -62,6 +62,24 @@ impl Slot {
         quiet
     }
 
+    /// Adds what the host's input brings to `ports`, once their cables are
+    /// gathered. Whether it is silence.
+    pub(crate) fn hear(&mut self, ports: [usize; 2], sides: [&[f32]; 2]) -> bool {
+        let mut quiet = true;
+        let both = 1 + usize::from(ports[0] != ports[1]);
+        for (port, side) in ports.into_iter().zip(sides).take(both) {
+            if side.iter().all(|x| *x == 0.0) {
+                continue;
+            }
+            quiet = false;
+            self.still &= !(1 << port);
+            for (sum, x) in self.inputs[port].iter_mut().zip(side) {
+                *sum += x;
+            }
+        }
+        quiet
+    }
+
     /// Skips the module for a block of `n` frames it would have written
     /// silence in, and leaves the slot as running it would have. The params
     /// in force are those it last heard ([`Slot::hears_its_params`]).

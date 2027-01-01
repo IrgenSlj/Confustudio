@@ -72,15 +72,20 @@ class Ear extends AudioWorkletProcessor {
     if (this.frames + left.length > FRAMES) this.hand(false);
     if (!this.pool.length) this.pool.push(new Float32Array(2 * FRAMES));
     const into = this.pool[0];
+    let { frames, peak } = this;
     for (let i = 0; i < left.length; i++) {
-      const [l, r] = [left[i], right[i]];
-      this.peak = Math.max(this.peak, Math.abs(l), Math.abs(r));
+      const l = left[i];
+      const r = right[i];
+      if (l > peak || -l > peak) peak = l < 0 ? -l : l;
+      if (r > peak || -r > peak) peak = r < 0 ? -r : r;
       if (i < from || i >= to) continue;
-      into[2 * this.frames] = l;
-      into[2 * this.frames + 1] = r;
-      this.frames++;
-      this.total++;
+      into[2 * frames] = l;
+      into[2 * frames + 1] = r;
+      frames++;
     }
+    this.total += frames - this.frames;
+    this.frames = frames;
+    this.peak = peak;
     this.since += left.length;
     if (this.ends && line !== undefined) return this.hand(true);
     // Waiting, it still says how loud it is.

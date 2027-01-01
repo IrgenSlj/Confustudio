@@ -139,6 +139,7 @@ class ConfuProcessor extends AudioWorkletProcessor {
       if (!at) break;
       this.outputs.push(new Float32Array(buffer, at, this.block));
     }
+    this.ears = [0, 1].map((side) => new Float32Array(buffer, this.x.confu_ear(this.web, side), this.block));
   }
 
   u16(at) {
@@ -347,7 +348,7 @@ class ConfuProcessor extends AudioWorkletProcessor {
     }
   }
 
-  process(_inputs, outputs) {
+  process([input], outputs) {
     if (!this.web) return false;
     const start = now();
     const out = outputs[Number(this.apart)];
@@ -363,6 +364,7 @@ class ConfuProcessor extends AudioWorkletProcessor {
       try {
         if (!offset) this.upload();
         this.apply(offset);
+        this.hear(input, offset);
         this.render(out, offset, Math.min(frames - offset, this.block));
       } catch (error) {
         this.fault = error ?? new Error('faulted');
@@ -374,6 +376,18 @@ class ConfuProcessor extends AudioWorkletProcessor {
     // page with the next status.
     this.x.confu_callback(this.web, frames, now() - start);
     return true;
+  }
+
+  /** Hands the engine the block of the device's input at `offset`: no sides
+   * while none is connected. */
+  hear(input, offset) {
+    const sides = Math.min(input?.length ?? 0, this.ears.length);
+    if (!sides) return;
+    for (let c = 0; c < sides; c++) {
+      const [from, to] = [input[c], this.ears[c]];
+      for (let i = 0; i < to.length; i++) to[i] = from[offset + i] ?? 0;
+    }
+    this.x.confu_hear(this.web, sides);
   }
 
   render(out, offset, frames) {

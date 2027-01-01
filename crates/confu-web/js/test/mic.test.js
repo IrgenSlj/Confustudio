@@ -199,3 +199,33 @@ test('sampler.microphone: refused, it says so and leaves nothing', async (t) => 
   assert.deepEqual(m.errors, ['the browser does not let this page use the microphone.']);
   assert.deepEqual([m.states.at(-1), m.files], [[STATE.OFF, 0, 0], []]);
 });
+
+test('capture.inputs: ten minutes lose no frame, with a page that stands still now and then', async (t) => {
+  const m = await open(t, { seconds: 601 });
+  const QUANTA = (600 * 48_000) / 128;
+  // Each frame its own number, in steps that 24 bits hold.
+  const side = new Float32Array(128);
+  let frame = 0;
+  const number = (i) => (i % 65_536) / 65_536;
+  for (let i = 0; i < QUANTA; i++) {
+    for (let k = 0; k < 128; k++) side[k] = number(frame++);
+    m.context.nodes.at(-1).inputs = [[side]];
+    m.context.render();
+    // Of every four seconds the page sleeps through one.
+    if (i % 1500 < 1125 ? i % 32 === 0 : i % 1500 === 1499) await settle(1);
+  }
+  await settle();
+  m.mic.end();
+  await settle();
+  m.context.render();
+  await settle();
+  const bytes = Buffer.from(await m.files[0].arrayBuffer());
+  const data = bytes.indexOf('data') + 8;
+  assert.equal(bytes.readUInt32LE(data - 4), 6 * 28_800_000);
+  for (let i = 0; i < 28_800_000; i++) {
+    const at = data + 6 * i;
+    const l = bytes[at] | (bytes[at + 1] << 8) | (bytes[at + 2] << 16);
+    const r = bytes[at + 3] | (bytes[at + 4] << 8) | (bytes[at + 5] << 16);
+    if (l !== (i % 65_536) * 128 || r !== l) assert.fail(`frame ${i} is ${l}, ${r}`);
+  }
+});
