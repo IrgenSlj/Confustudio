@@ -641,4 +641,4 @@ Notes, MIDI, audio files and the rest: [PROTOCOLS](PROTOCOLS.md).
 
 ## Rewrite
 
-State files, the session loop and the milestone gates: [REWRITE](REWRITE.md).
+The plan, the loop and the milestone gates: [Contributing](../CONTRIBUTING.md#the-loop).

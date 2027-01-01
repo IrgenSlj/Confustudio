@@ -64,8 +64,9 @@ listening are tracked in the ledger (`rewrite/ledger.json`) and the
 
 ## Acoustics and calibration
 
-[Architecture](REWRITE.md) sets the work order. This note records the acoustic targets, test method and the parts
-of the models that still need measurements.
+The [ledger](../rewrite/ledger.json) sets the work order. This note records the
+acoustic targets, the test method and the parts of the models that still need
+measurements.
 
 ### Grand piano
 

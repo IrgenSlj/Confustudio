@@ -28,12 +28,22 @@ Participation is governed by [`CODE_OF_CONDUCT.md`](./CODE_OF_CONDUCT.md).
 5. Run the applicable checks below and `cargo xtask check` once for the
    whole step. Commit the green step to `main`, push, read `gh run list`
    once and continue from fresh status. Keep unrelated work out of the commit.
-6. When the milestone and all earlier ones are complete, review the
-   [milestone gates](docs/REWRITE.md), run
-   `cargo xtask mutants --all`, then `cargo xtask milestone M<n>`.
+6. When the milestone and all earlier ones are complete, have a fresh
+   reviewer compare the diff to the cited pattern ids, run
+   `cargo xtask mutants --all`, then `cargo xtask milestone M<n>`. Its
+   [own gate](docs/ENGINEERING-REVIEW.md#delivery-by-milestone) must hold, no
+   test may be gone, and every reference has its expected
+   [G1](docs/ARCHITECTURE.md#g-quality-and-tooling) verdict, with no proposals
+   by cutover.
 
 A question only the owner can answer goes in `rewrite/state.json` under
 `blocked`, with its row; work continues on rows it does not affect.
+
+`rewrite/ledger.json` is the plan: one row per behaviour, the finished ones by
+milestone, then the open ones in the order they are worked. A row is a `keep`,
+`change`, `drop` or `new` against the first version, which is frozen at the
+tag `legacy-final` and stays at the site's root until the new app, at `/next`,
+takes over. Both files hold only what is true now; Git is the log.
 
 ## Checks
 

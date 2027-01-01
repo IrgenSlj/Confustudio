@@ -2,7 +2,7 @@
 
 Where CONFU goes after GB-1: one Rust core on every host, a family of
 products, studio and DJ I/O, sources, files and the community. The
-[rewrite](REWRITE.md) comes first; each step here earns its
+[rewrite](../CONTRIBUTING.md#the-loop) comes first; each step here earns its
 place with a measurement. Editing by every caller is specified in
 [Control protocol](CONTROL-PROTOCOL.md), which includes the assistant.
 Fingers and navigation are in [Touch](TOUCH.md).
@@ -18,7 +18,7 @@ Fingers and navigation are in [Touch](TOUCH.md).
 - **All in Rust.** The interface is egui drawn with today's art, fonts
   and layout. The browser keeps only its unavoidable glue: page loader,
   worklet shim, service worker. Svelte stays in the legacy app. The
-  rewrite and its order are in [Architecture](REWRITE.md).
+  rewrite's order is in the [ledger](../rewrite/ledger.json).
 - **One core, two kinds of host.** Features live in Rust. The browser is
   the instant, no-install path and keeps GB-1 fully featured. The native
   app (desktop, then phones) is the full studio: multichannel interfaces,
@@ -399,8 +399,7 @@ royalties**, and it grows as they share back.
 
 ## After parity
 
-The rewrite to parity is the [build order](REWRITE.md).
-Then, one product at a time:
+After the [ledger](../rewrite/ledger.json)'s rows to parity, one product at a time:
 
 | Step | Ships | Acceptance |
 | --- | --- | --- |

@@ -101,77 +101,9 @@ What each milestone ships and its gate, then how to prove it.
 
 | Milestone | Ships | Gate |
 | --- | --- | --- |
-| M0–M4, M7, M8 | Done: the frozen baseline, the core, engine, song, web host, renders and files | Every oracle render is exact, every legacy song loads, offline and live renders give the same bits, and the first version's library stays untouched |
-| M5 Interface | `confu-widgets`, `confu-surface` (D2), `confu-app` with C12: device scene, transport, pads, SEQ; then in slices: first-load and edit-time measures, the mode contract (D4), side panels and drawers, knobs and step locks, tracks and keys, scenes, screen life, the web mirror (D6) | Ledger rows for those areas; owner plays a beat once panels, knobs and step locks land |
-| M6 Modes | Playable slices in ledger order. Studio accessibility and views, MX-1 core and first blend, instruments, B5 and FX, B4 taps, mixer with R 128 and sidechains, settings (E4), time signatures, automation and scenes with A5, recording with A3, MIDI, Roll and press budgets | Each area's ledger rows |
+| M0–M8 | Done but for one row that waits for a device: the frozen baseline, the core, engine, song, web host, interface, modes, renders and files | Every oracle render is exact, every legacy song loads, offline and live renders give the same bits, and the first version's library stays untouched |
 | M9 Parity | GB-1 does what the first version does; PL-1 and MX-1 may be unfinished. Meet floor-device budgets, switch the root and verify rollback. Complete every row through M9 | The root serves the new app and `studio.oracle-rebase` passes |
 | M10 Studio upgrades | Ready rows can proceed during development. Stems, PL-1's deck, media, jog, waves and key lock; MX-1's rack; the set on one clock, its takes, library and messages; MPE, more export formats, cue and inputs, treadle pedals, master multiband and mid/side, microtuning, a tuner, pattern generators, final face art and the measured first-load pass | Each area's ledger rows |
-
-### M6 · Controls, mixing and performance
-
-**First blend.** The [bus tests](../crates/confu-engine/tests/engine/buses.rs)
-and [resident blend](../crates/confu-song/tests/song/blend.rs) cover the
-graph. The [native audition test](../crates/confu-cli/tests/cli/audition.rs)
-checks sampled-kick playback, closed-fader isolation, cue trim, split
-channels, the fade and missing recordings. In the browser operate cue,
-play, fader and the outgoing track together. Monitor the incoming track
-without recording it.
-
-**GB-1.** Use shared controls on faces, pedalboard and mixer. Preserve the
-always-on master limiter. Name the B4 taps before the sidechain key and
-loudness read them. Exercise sidechain keys with a kick on unequal
-latency paths. Verify the duck lands on the kick. Check the R 128 meters
-against conformance signals before using their readings to judge a mix.
-Measure the 30 ms mixer opening target with the real channel layout.
-
-**Recording and MIDI.** Build A3 around heard events after repeat and
-arpeggiation. Overdub must exclude sequencer playback. Test a chord,
-a held arpeggio and punch-out against the target pattern and one undo.
-Use the same clock for CAPTURE, MIDI clock, the metronome and song
-position. Test tempo changes with program latency, a disconnected device
-and a full queue with releases still owed. Keep device setup in Rust.
-
-**Scenes, Roll and automation.** Follow the [touch rules](TOUCH.md).
-Exercise two simultaneous hands, cancellation and release. Separate
-saved scene assignments from the live fader. Check scene and step-lock
-precedence at both ends and mid-fade. Reuse A5 for lanes, LFOs and
-recorded paths. Removing modulation must restore the exact base value.
-Keep time signatures, grid positions and MIDI song position consistent
-through migration and reload.
-
-**Playing test.** Repeat a phrase in uneven meter. Record a late hit,
-change only the second occurrence, show the range before Copy or Clear
-and identify what overrides an automated value. Keep transport and undo
-reachable in a close view. Cancel a second touch while the first rides a
-fader. Verify the audible result after undo and reload. Compare notes and
-frames in the headless driver and the browser.
-
-### M7 · Record, render and play on one clock
-
-SHARE records from a B4 tap. For [B12](AUDIO-ARCHITECTURE.md), `confu render`
-uses `Mixdown` on a saved song's first pattern, as the render and analyze
-jobs do. Use `confu export` for the whole arrangement and its release
-tail. `confu render` on a compiled patch retains engine latency for
-worklet parity. The [native timing tests](../crates/confu-cli/tests/cli/render_origin.rs)
-compare decoded samples at all supported job rates with an opening impulse,
-unequal paths and a final release.
-
-Use [analysis windows](CONTROL-PROTOCOL.md#jobs) for gain decisions.
-Check the loudest section as well as the whole song, a mono fold, true
-peaks and level-matched playback on small speakers before changing a mix.
-
-### M8 · Trust the saved work
-
-Cancel jobs within 100 ms. Preserve native sample rates and test lossless
-PCM round trips. Pin audible pages during eviction. Recover the last durable edit
-at every interrupted write, including a torn journal record. Test a full
-disk, a schema upgrade and writer handover across tabs. Verify
-that the first version's library is unchanged after the new app has saved.
-
-Reopen a song, an exported track and a sampler WAV.
-[Autosampling](SAMPLER.md#7-sampler-phases) reuses `confu_assets::take`.
-Research the recorded instruments before extending it. Only key zones
-need a saved change.
 
 ### M9 · Prove the switch is reversible
 
