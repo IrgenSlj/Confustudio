@@ -67,7 +67,7 @@ strings! {
     TunerTone: "Tone", "A plain A at 440 Hz, until you press it again or leave the page. Hold another instrument or a tuner against it.";
     TunerPitch: "A 440 Hz";
     TunerScale: "Middle = in tune with the scale";
-    ScaleFile: "Scale file: {}", "Tunes every key by a scale file (.scl). Choose its keyboard map (.kbm) along with it if it has one.";
+    ScaleFile: "Scale file: {}", "Tunes every key by a .scl scale file. If it has a .kbm keyboard map, choose both at once.";
     ScaleWord: "Scale file";
     SongWord: "Song";
     ScaleEqual: "12 equal";
