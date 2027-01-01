@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { Audio, LOADS, Mismatch, PROTOCOL, Refused, STALL_MS, WINDOW, decodeHello, decodeStatus, records } from '../host.js';
+import { Audio, decodeHello, decodeStatus, listen, LOADS, Mismatch, PROTOCOL, records, Refused, STALL_MS, WINDOW } from '../host.js';
 import { FakeAudioContext, FakeDevices, readWav, settle } from './fake-audio.js';
 import { module, patch, rebuilt, run, start, trap, until, wasm } from './running.js';
 import { input, worklet } from './site.js';
@@ -833,4 +833,25 @@ test('pattern.B10: a rebuilt engine keeps the mode the player picked', async (t)
   await until(context, audio.rebuild('test'));
   await run(context, 0.1);
   assert.equal(audio.status.eased, true);
+});
+
+test('Light keeps about 30 ms of sound ready, at any rate', (t) => {
+  const made = [];
+  let refuses = false;
+  const was = globalThis.AudioContext;
+  t.after(() => { globalThis.AudioContext = was; });
+  globalThis.AudioContext = class {
+    constructor(options) {
+      if (refuses && options.sampleRate) throw new Error('no such rate');
+      made.push(options);
+    }
+  };
+  assert.equal(listen(true).light, true);
+  assert.deepEqual(made.pop(), { latencyHint: 0.03, sampleRate: 32000 });
+  // A browser without that rate still rides over the same interruptions.
+  refuses = true;
+  listen(true);
+  assert.deepEqual(made.pop(), { latencyHint: 0.03 });
+  assert.equal(listen(false).light, false);
+  assert.deepEqual(made.pop(), { latencyHint: 'interactive' });
 });

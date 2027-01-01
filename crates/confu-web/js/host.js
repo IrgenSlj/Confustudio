@@ -139,17 +139,22 @@ function header(type, len) {
 /** Light's sample rate: the engine then costs a fifth less. */
 const LIGHT_RATE = 32000;
 
-/** A context for the engine. In Light it runs at a lower rate and may keep
+/** Seconds of sound a browser keeps ready in Light, so that a slow device
+ * rides over an interruption: a key answers about 25 ms later for it. */
+const LIGHT_BUFFER = 0.03;
+
+/** A context for the engine. In Light it runs at a lower rate and keeps
  * more sound ready, which a browser fixes when a context is made: so a
  * change of mode is a new one (`Audio.move`). `light` says what was asked. */
 export function listen(light) {
+  const latencyHint = light ? LIGHT_BUFFER : 'interactive';
   let context;
   if (light) {
     try {
-      context = new AudioContext({ latencyHint: 'balanced', sampleRate: LIGHT_RATE });
-    } catch { /* No such rate here: the engine's lighter ways are left. */ }
+      context = new AudioContext({ latencyHint, sampleRate: LIGHT_RATE });
+    } catch { /* No such rate here: the buffer and the engine's lighter ways are left. */ }
   }
-  context ??= new AudioContext({ latencyHint: 'interactive' });
+  context ??= new AudioContext({ latencyHint });
   context.light = light;
   return context;
 }
