@@ -5,7 +5,7 @@ cents confu.mono	+0.008	-0.005	-0.010	+0.026
 cents confu.piano	-1.258	-0.958	-0.909	+0.385
 cents confu.poly	+0.008	-0.005	-0.010	+0.026
 cents confu.sampler	+0.000	+0.000	+0.000	+0.000
-cents confu.strings	-23.726	-10.438	-8.727	-9.102
+cents confu.strings	-2.169	-3.101	-4.923	-4.794
 cents confu.synth	+0.008	-0.005	-0.010	+0.026
 frames automation	+384.197	+529.113	+576.796	+1156.592
 frames confu.delay	+0.242	+0.414	+0.929	+1.113

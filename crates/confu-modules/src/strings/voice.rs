@@ -61,7 +61,7 @@ pub(super) fn corner(pressure: f32, velocity: f32) -> f32 {
 /// Up to where in Hz a string at `hz` sounds full: a light, slow bow over
 /// the fingerboard rounds its tone; a heavy, fast one by the bridge bites.
 fn bite(hz: f32, pressure: f32, place: f32, velocity: f32) -> f32 {
-    (5.0 * hz + 400.0) * math::exp2(2.0 * pressure + 1.6 * place + 1.2 * velocity - 0.7)
+    (5.0 * hz + 400.0) * math::exp2(2.2 * pressure + 2.1 * place + 1.2 * velocity - 1.05)
 }
 
 /// The bow's speed and the note's loudness at `velocity`, bowed `gain`
@@ -323,6 +323,7 @@ impl Voice {
         let hard = (self.velocity * self.gain[1]).min(1.0);
         // Nothing holds a plucked string's corner back.
         let corner = corner(pressure, hard) * if self.plucks { 2.0 } else { 1.0 };
+        let bows = self.held && !self.plucks;
         // Attack is until the note is nearly all there.
         self.opens = if self.plucks {
             1.0
@@ -364,13 +365,13 @@ impl Voice {
             let hz = hz * math::exp2(cents / 1200.0);
             if player.plays {
                 let samples = CONTROL * self.over;
-                player.string.tune(hz, place, corner, samples);
+                player.string.tune(hz, place, corner, bows, samples);
             } else if player.waits > 0 {
                 player.waits -= 1;
             } else {
                 player.plays = true;
                 (player.speed, player.opens) = (STARTS * self.top, 0.0);
-                player.string.tune(hz, place, corner, 0);
+                player.string.tune(hz, place, corner, bows, 0);
                 if self.plucks {
                     player.string.stop();
                     player.pluck = 0.0;

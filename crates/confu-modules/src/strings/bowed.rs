@@ -7,8 +7,10 @@
 //! From rest a string needs many periods to find that motion, so a stroke
 //! starts already in it ([`Bowed::start`]), quietly, and grows.
 //!
-//! It runs at 88.2 kHz or more ([`oversampling`]): the slip is sharper than
-//! a sample at 48 kHz, and high notes would lose it.
+//! It runs at 64 kHz or more ([`oversampling`]): the slip is sharper than
+//! a sample at 48 kHz, and high notes would lose it. The bow catches the
+//! string and loses it between two samples ([`Bowed::turns`]): only on whole
+//! ones it would pull a high note out of tune.
 
 use core::f32::consts::TAU;
 
@@ -28,6 +30,11 @@ const BRIDGE: f32 = 0.99;
 const NUT: f32 = 0.998;
 /// Of a period, how long the corner that runs round the string is.
 const ROUND: f32 = 0.03;
+/// How many samples early a corner comes under a bow, times the harmonic its
+/// roundness begins at: measured, the same for every note and rate.
+const EARLY: f32 = 2.0;
+/// What the friction was a sample ago when there was none: nothing turned.
+const AT_REST: [f32; 2] = [f32::NEG_INFINITY, f32::INFINITY];
 
 /// A way as short as this still reads only what the string has written, and
 /// a period as short keeps both ways longer.
@@ -62,6 +69,12 @@ impl Line {
         self.wave[self.write] = x;
     }
 
+    /// Adds `x` to the newest sample.
+    #[inline]
+    fn mend(&mut self, x: f32) {
+        self.wave[self.write] += x;
+    }
+
     /// The wave `delay` samples before the next one written, `delay` at
     /// least [`SHORTEST`]: third-order Lagrange, which keeps the high harmonics.
     #[inline]
@@ -91,6 +104,11 @@ pub(super) struct Bowed {
     low: [f32; 2],
     /// The bow holds the string.
     sticks: bool,
+    /// A sample ago: how far the string was over what the bow can hold, and
+    /// under the root that ends a slip once it is gone.
+    was: [f32; 2],
+    /// What belongs in both waves' newest sample of a turn since.
+    owed: f32,
     /// Slips since it was prepared.
     #[cfg(test)]
     slips: u32,
@@ -108,15 +126,17 @@ impl Bowed {
     /// Tunes it to `hz` over the next `samples` of its own, or at once when
     /// there are none, with the bow `place` of its length from the bridge.
     /// The bridge takes more of the harmonics from `corner` up, the nut a
-    /// third of that; both hold the wave back, so the ways are shorter.
-    pub fn tune(&mut self, hz: f32, place: f32, corner: f32, samples: usize) {
+    /// third of that; both hold the wave back, so the ways are shorter. While
+    /// it is `bowed` its corner comes round early, so they are longer.
+    pub fn tune(&mut self, hz: f32, place: f32, corner: f32, bowed: bool, samples: usize) {
         self.period = (self.rate / hz.max(LOWEST_HZ)).max(BRIEFEST);
         let w = TAU / self.period;
         let bridge = math::exp(-w * corner).min(0.6);
         self.keeps = [bridge, bridge * 0.3];
         let (sin, cos) = (math::sin(w), math::cos(w));
         let held = |a: f32| libm::atan2f(a * sin, 1.0 - a * cos) / w;
-        let both = self.period - held(self.keeps[0]) - held(self.keeps[1]);
+        let early = if bowed { EARLY / corner } else { 0.0 };
+        let both = self.period + early - held(self.keeps[0]) - held(self.keeps[1]);
         let near = (both * place).clamp(SHORTEST, self.bridge.longest());
         let goal = [near, (both - near).clamp(SHORTEST, self.nut.longest())];
         if samples == 0 {
@@ -161,6 +181,7 @@ impl Bowed {
             saw(now - half - (1.0 - place) * period),
         ];
         self.sticks = true;
+        self.was = AT_REST;
     }
 
     /// Stops it dead.
@@ -186,6 +207,11 @@ impl Bowed {
         let from_bridge = -BRIDGE * rings * self.low[0];
         let from_nut = -NUT * self.low[1];
         let pull = push + self.friction(from_bridge + from_nut - speed, force);
+        if self.owed != 0.0 {
+            self.bridge.mend(self.owed);
+            self.nut.mend(self.owed);
+            self.owed = 0.0;
+        }
         self.bridge.put(snap(from_nut + pull));
         self.nut.put(snap(from_bridge + pull));
         arrives
@@ -199,6 +225,7 @@ impl Bowed {
     fn friction(&mut self, past: f32, force: f32) -> f32 {
         if force <= 0.0 {
             self.sticks = false;
+            self.was = AT_REST;
             return 0.0;
         }
         let fast = past.abs();
@@ -210,21 +237,42 @@ impl Bowed {
         } else {
             -1.0
         };
-        let holds = fast <= force * STICKS;
+        let over = fast - force * STICKS;
         let held = self.sticks;
-        self.sticks = if holds && slip > 0.0 {
+        self.sticks = if over <= 0.0 && slip > 0.0 {
             held
         } else {
-            holds || slip <= 0.0
+            over <= 0.0 || slip <= 0.0
         };
+        if held != self.sticks {
+            self.owed = past.signum() * self.turns([over, root], slip, b);
+            #[cfg(test)]
+            {
+                self.slips += u32::from(held);
+            }
+        }
+        self.was = [over, root];
         if self.sticks {
-            return -past;
+            -past
+        } else {
+            -past.signum() * (fast - slip)
         }
-        #[cfg(test)]
-        {
-            self.slips += u32::from(held);
+    }
+
+    /// Of the jump the friction just made, what came before this sample: it
+    /// let go where the string passed what the bow can hold, or caught it
+    /// where the slip's root went, and both lie between two samples.
+    fn turns(&self, now: [f32; 2], slip: f32, b: f32) -> f32 {
+        let (k, jump) = if self.sticks {
+            (1, 0.5 * b.min(0.0))
+        } else {
+            (0, slip)
+        };
+        let way = now[k] - self.was[k];
+        if way == 0.0 {
+            return 0.5 * jump;
         }
-        -past.signum() * (fast - slip)
+        jump * (now[k] / way).clamp(0.0, 1.0)
     }
 }
 
@@ -246,7 +294,7 @@ mod tests {
         let force = PRESSURE[0] + (PRESSURE[1] - PRESSURE[0]) * pressure;
         let mut string = Bowed::default();
         string.prepare(rate);
-        string.tune(hz, place, corner(pressure, velocity), 0);
+        string.tune(hz, place, corner(pressure, velocity), true, 0);
         let top = TOP[0] + (TOP[1] - TOP[0]) * velocity;
         let mut speed = top * STARTS;
         string.start(speed);
@@ -296,25 +344,29 @@ mod tests {
     #[test]
     fn every_note_speaks_in_tune_at_every_velocity_place_and_pressure() {
         let middle = (NEAREST + FARTHEST) / 2.0;
-        // Where the bow is, how hard, and how many of the 276 notes may not
-        // slip just once a period: hardly any in the middle.
         let bows = [
-            (middle, 0.5, 2),
-            (NEAREST, 0.0, 8),
-            (NEAREST, 1.0, 8),
-            (FARTHEST, 0.0, 8),
-            (FARTHEST, 1.0, 8),
+            (middle, 0.5),
+            (NEAREST, 0.0),
+            (NEAREST, 1.0),
+            (FARTHEST, 0.0),
+            (FARTHEST, 1.0),
         ];
-        for rate in [88_200.0, 96_000.0] {
-            for (place, pressure, most) in bows {
+        // At each rate, how many of the 276 notes may take long to speak, and
+        // the cents they may be off, to C6 and above it.
+        let limits = [
+            (64_000.0, 8, [9.0, 22.0]),
+            (88_200.0, 2, [8.0, 12.0]),
+            (96_000.0, 2, [8.0, 12.0]),
+        ];
+        for (rate, slow, most) in limits {
+            for (place, pressure) in bows {
                 let (wrong, late, cents) = range(rate, place, pressure);
                 let why = format!(
-                    "{rate}, place {place:.3}, pressure {pressure}: {} wrong, {late} late, {cents:.1?} cents, {wrong:?}",
-                    wrong.len()
+                    "{rate}, place {place:.3}, pressure {pressure}: {late} late, {cents:.1?} cents, {wrong:?}"
                 );
                 println!("{why}");
-                assert!(wrong.len() <= most && late <= 8, "{why}");
-                assert!(cents[0] < 15.0 && cents[1] < 22.0, "{why}");
+                assert!(wrong.is_empty() && late <= slow, "{why}");
+                assert!(cents[0] < most[0] && cents[1] < most[1], "{why}");
             }
         }
     }
