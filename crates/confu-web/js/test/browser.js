@@ -452,15 +452,24 @@ async function editAndUndo(page, mod) {
  * Shift+Tab comes back to the last (input.tab-leaves-canvas). */
 async function tabOut(page) {
   const FOCUSED = `(() => { const el = document.activeElement; return el?.closest('#mirror') ? el.getAttribute('aria-label') ?? el.textContent : null; })()`;
-  const controls = await page.eval(`[...document.querySelectorAll('#mirror *')].filter((el) => el.tabIndex === 0).map((el) => el.getAttribute('aria-label') ?? el.textContent)`);
-  if (controls.length < 40) throw new Error(`only ${controls.length} controls to walk`);
-  await page.eval(`document.activeElement?.blur(), true`);
-  const walked = [];
-  // Past the last control the browser takes the focus; headless, with no
-  // address bar to take it, it wraps to the first.
-  for (let i = 0; i < controls.length; i++) {
-    await page.key('Tab', 'Tab');
-    walked.push(await page.eval(FOCUSED));
+  const there = () => page.eval(`[...document.querySelectorAll('#mirror *')].filter((el) => el.tabIndex === 0).map((el) => el.getAttribute('aria-label') ?? el.textContent)`);
+  let controls = await there();
+  let walked;
+  // The song plays on, and each pattern it comes to may have other controls
+  // (the first has none before it): a walk counts where they stayed.
+  for (let changed = true, walks = 0; changed && walks < 4; walks++) {
+    if (controls.length < 40) throw new Error(`only ${controls.length} controls to walk`);
+    await page.eval(`document.activeElement?.blur(), true`);
+    walked = [];
+    // Past the last control the browser takes the focus; headless, with no
+    // address bar to take it, it wraps to the first.
+    for (let i = 0; i < controls.length; i++) {
+      await page.key('Tab', 'Tab');
+      walked.push(await page.eval(FOCUSED));
+    }
+    const now = await there();
+    changed = now.join('|') !== controls.join('|');
+    if (changed) controls = now;
   }
   if (walked.join('|') !== controls.join('|')) {
     const at = walked.findIndex((name, i) => name !== controls[i]);
