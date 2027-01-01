@@ -521,7 +521,7 @@ impl Ota {
 }
 
 /// Four [`OtaLadder`]s side by side, for the voices of a chord: each sounds
-/// as it would alone, to the last bit, and the four cost about what one does.
+/// as it would alone, to the last bit.
 #[derive(Clone, Copy, Debug)]
 pub struct OtaFour {
     s: [[f32; 4]; 4],

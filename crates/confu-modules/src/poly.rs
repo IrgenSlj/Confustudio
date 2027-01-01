@@ -56,6 +56,8 @@ use confu_sdk::{
 
 /// Voices.
 pub const VOICES: usize = 8;
+// The voices' filters run four at a time.
+const _: () = assert!(VOICES.is_multiple_of(4));
 /// Voices a note takes in Unison.
 const UNISON: usize = 6;
 /// Samples between pitch and filter updates.

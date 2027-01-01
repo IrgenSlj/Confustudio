@@ -254,3 +254,76 @@ fn the_lfo_waits_out_its_delay_after_the_first_key() {
     run(&mut m, 500.0);
     assert_eq!(m.lfo_fade, 1.0);
 }
+
+/// A poly in `mode` at `rate`, played hard: chords that steal from notes
+/// still sounding, retriggers, releases, and at last another mode while it
+/// sounds, all at uneven places. Gives each run of samples to `heard`.
+fn played_hard(rate: f32, mode: usize, mut heard: impl FnMut(&[f32])) {
+    let mut m = with(&[
+        (VOICE_MODE, mode as f32),
+        (RELEASE, 150.0),
+        (RESONANCE, 0.7),
+        (GLIDE, 20.0),
+    ]);
+    m.prepare(&PrepareContext {
+        sample_rate: rate,
+        max_block: 128,
+    });
+    m.reset(&m.params.clone());
+    let mut run = |m: &mut Poly, frames: usize| {
+        let (mut l, mut r) = (vec![0.0; frames], vec![0.0; frames]);
+        m.render(&mut l, &mut r, &Transport::default());
+        heard(&l);
+        heard(&r);
+    };
+    let pitch = |n: usize| (n * 7 % 29) as f32 / 12.0 - 1.0;
+    for n in 0..40 {
+        m.key_on(pitch(n), 0.4 + 0.1 * (n % 7) as f32);
+        // The first notes come one by one, each while the others rest.
+        run(&mut m, if n < 6 { 901 } else { 37 + 61 * (n % 5) });
+        if n % 3 == 0 {
+            m.key_off(pitch(n / 2));
+            run(&mut m, 113);
+        }
+    }
+    m.params[VOICE_MODE] = ((mode + 1) % 3) as f32;
+    m.apply_params();
+    run(&mut m, 1_999);
+    for n in 0..40 {
+        m.key_off(pitch(n));
+    }
+    run(&mut m, 9_001);
+}
+
+#[test]
+fn every_way_of_playing_keeps_its_sound_to_the_last_bit() {
+    // Taken from the voices filtered one by one (commit f322395b): poly,
+    // unison and mono at each rate. Only a change of the sound, which the
+    // owner approves, may change them.
+    const SOUNDS: [[u64; 3]; 2] = [
+        [
+            0xb534_1bcf_aba7_ae14,
+            0x4a62_82f3_e14e_b6a2,
+            0xb108_234a_2f36_9e50,
+        ],
+        [
+            0x3e72_f7ae_c092_4fe2,
+            0x1ce3_658b_20fc_add3,
+            0xc155_3d10_c477_637f,
+        ],
+    ];
+    let now = [48_000.0, 32_000.0].map(|rate| {
+        [0, 1, 2].map(|mode| {
+            let (mut hash, mut loudest) = (0xcbf2_9ce4_8422_2325_u64, 0.0_f32);
+            played_hard(rate, mode, |samples| {
+                for x in samples {
+                    loudest = loudest.max(x.abs());
+                    hash = (hash ^ u64::from(x.to_bits())).wrapping_mul(0x0100_0000_01b3);
+                }
+            });
+            assert!(loudest > 0.05, "mode {mode} at {rate} is silent");
+            hash
+        })
+    });
+    assert_eq!(now, SOUNDS, "now {now:#x?}");
+}
