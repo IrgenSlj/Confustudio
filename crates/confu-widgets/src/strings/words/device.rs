@@ -424,7 +424,6 @@ strings! {
     ColourDrums: "Drum tracks";
     ColourBass: "Bass tracks";
     ColourLead: "Lead tracks";
-    ThemeColour: "theme";
 
     // The screensaver.
     WakeScreen: "Wake screen";
