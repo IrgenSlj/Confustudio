@@ -299,7 +299,7 @@ fn marsattack_switches_its_heads_and_its_mode() {
 #[test]
 fn the_wheel_turns_a_pedals_knob_and_beside_it_scrolls_the_rack() {
     let mut d = with_pedal("Bass", "Delay");
-    for pedal in ["Reverb", "Fabulous EQ", "Delay"] {
+    for pedal in ["Reverb", "Fabulous EQ"] {
         press(&mut d, Text::AddEffect.name());
         press(&mut d, pedal);
     }

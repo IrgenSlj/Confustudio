@@ -268,12 +268,19 @@ impl Driver {
     }
 
     /// The control named `label`, by its own label or a visible label
-    /// beside it.
+    /// beside it. Of several, one that does something comes before a group of
+    /// that name, and then the lowest: what opens, opens beneath the glass.
+    /// The tree's own order is by chance.
     fn node(&self, label: &str) -> &Node {
+        let place = |n: &Node| {
+            let (x, y) = n.bounds().map_or((0.0, 0.0), |b| (b.x0, b.y0));
+            (n.role() != Role::Group, y, x)
+        };
         self.nodes
             .iter()
             .map(|(_, n)| n)
-            .find(|n| self.name(n).as_deref() == Some(label))
+            .filter(|n| self.name(n).as_deref() == Some(label))
+            .max_by(|a, b| place(a).partial_cmp(&place(b)).expect("bounds are numbers"))
             .unwrap_or_else(|| panic!("no control labelled {label:?}"))
     }
 
