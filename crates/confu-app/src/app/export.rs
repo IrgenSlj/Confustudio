@@ -62,6 +62,7 @@ impl App {
             Ask::Sound(sampler) | Ask::LoadSound(sampler, _) => {
                 (self.loads, self.sheet) = (Some((sampler, false)), None);
             }
+            Ask::LoadScale(tunes) => self.scale_for = Some(tunes),
             Ask::Mic(sampler) => {
                 (self.loads, self.mic) = (Some((sampler, true)), Mic::Asked);
                 if cx!(self, now_ms).playing().is_some() {

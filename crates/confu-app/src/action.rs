@@ -1,8 +1,11 @@
 //! What a view asks of the session.
 
+use std::sync::Arc;
+
 use confu_session::{Input, Select};
 use confu_song::stick::Way;
-use confu_song::{BlockId, Chain, Command, Cue, Deal, PatternId, Scale};
+use confu_song::tuning::Tuning;
+use confu_song::{BlockId, Chain, Command, Cue, Deal, PatternId, Scale, SongId};
 use egui::Pos2;
 
 use crate::banks::BankId;
@@ -15,6 +18,25 @@ use crate::set::Change;
 use crate::settings::Settings;
 use crate::stage::Shows;
 use confu_assets::parts::Auto;
+
+/// Whose keys a scale tunes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tunes {
+    /// Every track of the song without a scale of its own.
+    Song(SongId),
+    /// One track.
+    Track(BlockId),
+}
+
+impl Tunes {
+    /// The edit that gives it `tuning`.
+    pub fn to(self, tuning: Option<Arc<Tuning>>) -> Command {
+        match self {
+            Self::Song(song) => Command::SetTuning { song, tuning },
+            Self::Track(track) => Command::SetTrackTuning { track, tuning },
+        }
+    }
+}
 
 /// What the device asks of the page around it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -39,6 +61,8 @@ pub enum Ask {
     SavePresets,
     /// Choose such a file, and take its presets.
     LoadPresets,
+    /// Choose a scale file and its keyboard map ([`crate::App::import_scale`]).
+    LoadScale(Tunes),
     /// Render the song as sound.
     ExportSound,
     /// Render its stems, each to a file.
@@ -264,6 +288,8 @@ pub enum Action {
     Bank(BankId),
     /// The plain tone to tune by, on or off.
     Tone,
+    /// The scale key is for this track alone, or for the song.
+    Scale(Tunes),
     /// Change what the person works on.
     Select(Select),
     /// Cue a song, a pattern and song mode: no undo step, never saved.

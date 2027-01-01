@@ -192,7 +192,7 @@ pub fn hint(ctx: &egui::Context, scene: &Scene) -> Option<Text> {
         Shows::Sound(view, _) => view.hint(),
         Shows::Eq(_) => Text::HintEq,
         Shows::Sends(_) => Text::HintSends,
-        Shows::Tuner => tuner::hint(ctx, &focus),
+        Shows::Tuner => tuner::hint(ctx, scene, &focus),
     })
 }
 

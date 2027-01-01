@@ -182,6 +182,7 @@ pub const PAGE: &[(&str, &str)] = &[
     ("UNSAVED", "The settings were not saved. {}"),
     ("LOADED", "Settings loaded from {}."),
     ("UNLOADED", "{} was not loaded. {}"),
+    ("NO_SCALE", "Choose its scale file (.scl) along with it."),
     ("NOT_SETTINGS", "It is not a CONFUstudio settings file."),
     (
         "NOT_CAP",

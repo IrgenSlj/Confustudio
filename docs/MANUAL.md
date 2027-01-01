@@ -479,6 +479,13 @@ makes a shuffle.
   track's fine tuning is on the slider beside it. A chord has no one pitch, so
   hold one key. **TONE** sounds a plain A at 440 Hz to hold another tuner or
   instrument against; it stops when you leave the page.
+- **SCALE FILE**, on the tuner's page, tunes every key by a scale file
+  (.scl): just intonation, quarter tones, seven equal steps. Choose its
+  keyboard map (.kbm) in the same go if it has one. **SONG** tunes every
+  track of the song, **TRACK** this one alone, which then no longer follows
+  the song's. The × goes back to twelve equal steps, or to the song's scale.
+  Drums, pads and gear on a MIDI port keep their own pitch. It is saved with
+  the song, and each change is one undo.
 
 Different lengths drift apart and meet again. A 12-step hat over a 16-step
 kick lines up every 48 steps, which is three bars: instant polyrhythm from

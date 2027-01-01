@@ -1,4 +1,5 @@
-// The device's settings as one file, and the player's presets as another.
+// The device's settings as one file, the player's presets as another, and a
+// scale to tune by.
 // Loaded on demand.
 
 import { download, hand } from './files.js';
@@ -50,4 +51,14 @@ export async function savePresets(text) {
  * none: one cut at the most there can be is none. */
 export async function presets(file) {
   return new Uint8Array(await file.slice(0, MAX_BYTES).arrayBuffer());
+}
+
+/** What a scale tunes by, for the interface: the name of its file, its text
+ * and that of the keyboard map chosen with it, a zero between. */
+export async function scale(files) {
+  const map = files.find((file) => /\.kbm$/i.test(file.name));
+  const keys = files.find((file) => file !== map);
+  if (!keys) throw new Error(WORDS.NO_SCALE);
+  const texts = [keys, map].filter(Boolean).map((file) => file.slice(0, MAX_BYTES).text());
+  return new TextEncoder().encode([keys.name.replace(/\.\w+$/, ''), ...await Promise.all(texts)].join('\0'));
 }

@@ -4,6 +4,7 @@
 use std::sync::Arc;
 
 use confu_assets::study::Study;
+use confu_song::tuning::Tuning;
 use confu_song::{SampleRef, Track};
 
 use super::*;
@@ -148,6 +149,28 @@ impl App {
             return Err(format!("{}.", Text::NotHere.name()));
         }
         self.apply(Action::Select(Select::Track(seq)), now_ms);
+        Ok(())
+    }
+
+    /// Tunes what the page was asked to choose a scale for, in one undo step:
+    /// `file` is the scale's name, its text and its keyboard map's if it has
+    /// one, with a zero between.
+    ///
+    /// # Errors
+    /// What is wrong with the file, or the song cannot be changed.
+    pub fn import_scale(&mut self, file: &str) -> Result<(), String> {
+        let now_ms = self.ctx.input(|i| i.time) * 1000.0;
+        self.ctx.request_repaint();
+        let mut parts = file.split('\0');
+        let (name, scale) = (parts.next(), parts.next());
+        let (name, scale) = (name.unwrap_or_default(), scale.unwrap_or_default());
+        let tuning = Tuning::read(name, scale, parts.next())?;
+        let tunes = self.scale_for.ok_or(format!("{}.", Text::NotHere.name()))?;
+        let command = tunes.to(Some(tuning.into()));
+        if let Err(why) = self.session.apply(Actor::User, None, command, now_ms) {
+            self.refused(&why, now_ms);
+            return Err(format!("{}.", Text::NotHere.name()));
+        }
         Ok(())
     }
 

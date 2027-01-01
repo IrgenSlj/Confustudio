@@ -66,6 +66,15 @@ strings! {
     TunerHertz: "cents · {} Hz";
     TunerTone: "Tone", "A plain A at 440 Hz, until you press it again or leave the page. Hold another instrument or a tuner against it.";
     TunerPitch: "A 440 Hz";
+    TunerScale: "Middle = in tune with the scale";
+    ScaleFile: "Scale file: {}", "Tunes every key by a scale file (.scl). Choose its keyboard map (.kbm) along with it if it has one.";
+    ScaleWord: "Scale file";
+    SongWord: "Song";
+    ScaleEqual: "12 equal";
+    ScaleAsSong: "As the song";
+    ScaleSong: "Scale for the song", "The scale tunes every track of this song that has none of its own.";
+    ScaleTrack: "Scale for this track", "The scale tunes this track alone, whatever the song's is.";
+    ScaleClear: "Clear the scale", "Back to twelve equal steps, or on a track to the song's scale.";
     Playback: "Playback";
     PlayingIs: "Playing {}";
     QueuedIs: "Queued {}";

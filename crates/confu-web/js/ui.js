@@ -616,6 +616,7 @@ export class Interface {
           break;
         }
         case OUT.LOAD_PRESETS: onLift(() => this.onpresets?.()); break;
+        case OUT.LOAD_SCALE: onLift(() => this.onscale?.()); break;
         case OUT.EXPORT: this.onexport?.(bytes().slice()); break;
         case OUT.SAMPLE_KIT: this.onkit?.(bytes().slice()); break;
         case OUT.STOP_EXPORT: this.onexport?.('stop'); break;

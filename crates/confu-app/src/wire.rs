@@ -222,6 +222,8 @@ pub mod output {
     pub const SAVE_PRESETS: u16 = 43;
     /// Open the chooser of such a file, for `ui_import`.
     pub const LOAD_PRESETS: u16 = 44;
+    /// Open the chooser of a scale file and its keyboard map, for `ui_import`.
+    pub const LOAD_SCALE: u16 = 45;
     /// Render the song as sound (see [`crate::App::export_job`]).
     pub const EXPORT: u16 = 20;
     /// Stop rendering it.

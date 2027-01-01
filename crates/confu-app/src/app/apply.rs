@@ -313,6 +313,9 @@ impl App {
                 self.views.wheel.tone ^= true;
                 return true;
             }
+            Action::Scale(tunes) => {
+                return self.views.wheel.tunes.replace(tunes) != Some(tunes);
+            }
             Action::Panels(open) => return self.open(open),
             Action::Return(send) => return self.open_return(send, now_ms),
             Action::Master => return self.take_master(now_ms),

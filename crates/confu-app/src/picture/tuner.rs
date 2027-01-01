@@ -89,12 +89,15 @@ fn id(focus: &Focus) -> Id {
 }
 
 /// What to do about what it hears, in a line.
-pub fn hint(ctx: &egui::Context, focus: &Focus) -> Text {
+pub fn hint(ctx: &egui::Context, scene: &Scene, focus: &Focus) -> Text {
+    let song = scene.session.selection().song();
+    let scaled = (scene.session.project().tuning(song, focus.track)).is_some();
     let heard: Option<Heard> = ctx.data(|d| d.get_temp(id(focus)));
     match heard.and_then(|heard| heard.off()) {
         None => Text::TunerWaits,
         Some(off) if off > IN_TUNE => Text::TunerHigh,
         Some(off) if off < -IN_TUNE => Text::TunerLow,
+        Some(_) if scaled => Text::TunerScale,
         Some(_) => Text::TunerMiddle,
     }
 }

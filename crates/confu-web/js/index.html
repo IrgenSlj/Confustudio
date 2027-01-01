@@ -53,6 +53,7 @@
 <input id="settings" type="file" accept=".json,application/json" hidden>
 <input id="song" type="file" hidden>
 <input id="presets" type="file" accept=".json,application/json" hidden>
+<input id="scale" type="file" multiple hidden>
 <input id="cap" type="file" accept=".png,.json,image/png,application/json" hidden>
 <footer hidden>
   <span id="state"></span>
@@ -284,13 +285,14 @@ const saveSettings = async (text) => {
     tell(fill(WORDS.UNSAVED, error.message));
   }
 };
-/** Has `open` take each file the person chooses in `input`. */
+/** Has `open` take each file the person chooses in `input`, and all of them. */
 const taking = (input, open) => input.addEventListener('change', async () => {
-  const file = input.files[0];
+  const files = [...input.files];
+  const [file] = files;
   input.value = '';
   if (!file) return;
   try {
-    await open(file);
+    await open(file, files);
   } catch (error) {
     tell(fill(WORDS.UNLOADED, file.name, error.message));
   }
@@ -318,6 +320,11 @@ const onpresets = async (text) => {
   }
 };
 taking(presetsInput, async (file) => ui.import(await (await import('./settings.js')).presets(file), 4));
+
+// A scale file, with its keyboard map if it has one.
+const scaleInput = $('scale');
+const onscale = () => scaleInput.click();
+taking(scaleInput, async (_, files) => ui.import(await (await import('./settings.js')).scale(files), 5));
 
 // The song as a file. A phone would grey out a file of ours in a chooser
 // that lists types, so this one takes any, and the module says what it is.
@@ -517,6 +524,7 @@ else try {
   };
   ui.onsave = saveSettings;
   ui.onpresets = onpresets;
+  ui.onscale = onscale;
   ui.onexport = onexport;
   ui.onkit = onkit;
   ui.onshare = onshare;

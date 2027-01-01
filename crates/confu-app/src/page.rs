@@ -171,6 +171,7 @@ pub unsafe extern "C" fn ui_import(ui: *mut Ui, len: u32, what: u32) -> u32 {
     let text = String::from_utf8_lossy(bytes);
     let put = match &mut ui.app {
         Some(app) if what == 4 => app.import_presets(&text),
+        Some(app) if what == 5 => app.import_scale(&text),
         app => {
             (Project::from_json(&text).map_err(|e| e.to_string())).and_then(|project| match app {
                 Some(app) if what == 2 => app.import_track(&project),
@@ -411,6 +412,9 @@ pub unsafe extern "C" fn ui_frame(ui: *mut Ui, len: u32, seconds: f64) -> u32 {
         }
         Some(Ask::LoadPresets) => {
             wire::record(&mut ui.page_records, wire::output::LOAD_PRESETS, |_| {});
+        }
+        Some(Ask::LoadScale(_)) => {
+            wire::record(&mut ui.page_records, wire::output::LOAD_SCALE, |_| {});
         }
         Some(Ask::ExportSound | Ask::ExportStems) => {
             let job = app.export_job();

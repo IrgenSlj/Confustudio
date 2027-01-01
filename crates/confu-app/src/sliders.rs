@@ -20,7 +20,7 @@ use egui::{
     Color32, FontFamily, FontId, Id, Pos2, Rect, Sense, Stroke, Ui, Vec2, WidgetInfo, pos2, vec2,
 };
 
-use crate::action::Action;
+use crate::action::{Action, Tunes};
 use crate::asks::near;
 use crate::asks::{Asks, pressed, steer};
 use crate::banks::{self, Bank, BankId, Shape};
@@ -97,6 +97,8 @@ pub struct Wheel {
     pub focus: bool,
     /// The plain tone to tune by sounds.
     pub tone: bool,
+    /// What the scale key was last said to tune.
+    pub tunes: Option<Tunes>,
 }
 
 /// How far the wheel reaches in from the glass's right edge.
@@ -178,6 +180,9 @@ pub fn show(
         let keys = keys.with_min_y(well.top() + WELL);
         let keys = keys.with_max_x(keys.left() + 2.0 * COLUMN + COLUMN_GAP);
         tuner::tone(&group, keys, wheel.tone, tokens, asks);
+        let keys = keys.with_min_y(keys.top() + tuner::KEY + COLUMN_GAP);
+        let on = (session.selection().song(), track, wheel.tunes);
+        tuner::scale(&group, keys, project, on, tokens, asks);
     }
     rail(&mut group, carousel, (&all, wheel), led, tokens, asks);
 }

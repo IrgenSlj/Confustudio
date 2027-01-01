@@ -28,7 +28,7 @@ use egui::{
 use crate::action::Panels;
 use crate::action::Press;
 use crate::action::Share;
-use crate::action::{Action, Ask, Export};
+use crate::action::{Action, Ask, Export, Tunes};
 use crate::action::{Area, StripKey};
 use crate::action::{Delete, Target};
 use crate::action::{Page, Roll, Sheet};
@@ -211,6 +211,8 @@ pub struct App {
     /// The sampler the page was last asked for a sound for, and whether to
     /// record it.
     loads: Option<(BlockId, bool)>,
+    /// What the scale file the page was asked for will tune.
+    scale_for: Option<Tunes>,
     /// The drums the page was last asked to record.
     drums: Option<drums::Drums>,
     /// What is known of the song's recordings, and the one to ask for.
@@ -406,6 +408,7 @@ impl App {
             asked: None,
             ask: None,
             loads: None,
+            scale_for: None,
             drums: None,
             studies: Studies::default(),
             taps: None,

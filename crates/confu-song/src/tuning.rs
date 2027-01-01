@@ -90,12 +90,9 @@ impl Tuning {
     /// has no name of its own takes `name`.
     pub fn read(name: &str, scl: &str, kbm: Option<&str>) -> Result<Self, String> {
         let mut lines = lines(scl);
-        let title: String = (lines.next().ok_or("the scale file is empty")?.1)
-            .chars()
-            .filter(|c| !c.is_control())
-            .take(TUNING_NAME)
-            .collect();
-        let title = if title.is_empty() { name } else { &title };
+        let title = lines.next().ok_or("the scale file is empty")?.1;
+        let title = if title.is_empty() { name } else { title };
+        let title = title.chars().filter(|c| !c.is_control());
         let count: usize = whole(lines.next().ok_or("the scale file has no notes")?)?;
         let cents = (lines.by_ref().take(count))
             .map(interval)
@@ -104,7 +101,7 @@ impl Tuning {
             return Err(format!("{count} notes promised, {} found", cents.len()));
         }
         let tuning = Self {
-            name: title.to_owned(),
+            name: title.take(TUNING_NAME).collect(),
             cents,
             keys: kbm.map_or_else(|| Ok(Keys::default()), Keys::read)?,
         };

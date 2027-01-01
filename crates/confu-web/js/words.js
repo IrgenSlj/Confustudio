@@ -94,6 +94,7 @@ export const WORDS = {
   UNSAVED: 'The settings were not saved. {}',
   LOADED: 'Settings loaded from {}.',
   UNLOADED: '{} was not loaded. {}',
+  NO_SCALE: 'Choose its scale file (.scl) along with it.',
   NOT_SETTINGS: 'It is not a CONFUstudio settings file.',
   NOT_CAP: 'Choose a square PNG, at most 512 pixels wide and 180 KB, or a shared cap.',
   CAPS_FULL: 'Twelve caps of your own are here. Delete one first.',
