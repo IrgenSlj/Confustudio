@@ -59,6 +59,13 @@ strings! {
     HintRecording: "What lights up plays · START and LENGTH move its ends";
     HintEq: "Drag a band: Hz sideways, gain up · bracket end Q";
     HintSends: "Drag the dot to pan · drag a lane's end to send";
+    TunerMiddle: "Middle = in tune · bar = how wide it sounds";
+    TunerHigh: "Too high: turn FINE down";
+    TunerLow: "Too low: turn FINE up";
+    TunerWaits: "Play one note";
+    TunerHertz: "cents · {} Hz";
+    TunerTone: "Tone", "A plain A at 440 Hz, until you press it again or leave the page. Hold another instrument or a tuner against it.";
+    TunerPitch: "A 440 Hz";
     Playback: "Playback";
     PlayingIs: "Playing {}";
     QueuedIs: "Queued {}";
@@ -87,7 +94,7 @@ strings! {
     Swing: "Swing", "How late every second step plays, in the whole song. Drag it up or down.";
     GroupSwing: "Group Swing", "Swing for this group's tracks, on top of the song's. Drag it up or down.";
     TrackSwing: "Track Swing", "Swing for this track, on top of its group's and the song's. Drag it up or down.";
-    TrackFine: "Fine", "Tunes the track up to half a key up or down, in cents. Tap it twice for 0. A new instrument keeps it.";
+    TrackFine: "Fine", "Tunes the track up to one key up or down, in cents. Tap it twice for 0. A new instrument keeps it.";
     CentsUp: "+{}";
     Cents: "{} cents";
     RepeatAt: "Repeat {}", "On a track, tap it to repeat the notes you hold. On a mix, hold it to repeat that mix. Drag it for the rate.";
@@ -144,6 +151,7 @@ strings! {
     BankEqGain: "EQ gain";
     BankEqShape: "EQ shape";
     BankSends: "Sends";
+    BankTune: "Tune";
     BankStep: "Step";
     BankNote: "Note & condition";
     BankControls: "Controls";

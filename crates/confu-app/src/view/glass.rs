@@ -126,6 +126,7 @@ fn scene<'a>(
         meters: &middle.views.mixer.meters,
         calm: glass.saver.2,
         tokens,
+        font: glass.font,
     }
 }
 
@@ -148,7 +149,7 @@ fn foot<'a>(
     let hint = match about.chain {
         _ if about.song => Some(Text::HintSong),
         Some(_) => None,
-        None => picture::hint(scene),
+        None => picture::hint(ui.ctx(), scene),
     };
     Foot {
         session,

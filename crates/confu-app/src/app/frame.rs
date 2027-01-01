@@ -97,6 +97,8 @@ impl App {
             panned = self.view(stage);
         }
         self.map(&mut asks, scale);
+        // The tone goes with its key.
+        self.views.wheel.tone = asks.tone;
         let acted = self.act(asks.actions, now_ms) || picked || sounded || panned || glides;
         let acted = self.trace(now_ms) || acted;
         let acted = self.yield_to(now_ms) || acted;
@@ -109,6 +111,7 @@ impl App {
         self.store(now_ms);
         self.link.watch(asks.watch, &mut self.out);
         self.link.look(asks.look, &mut self.out);
+        self.link.tone(asks.tone, &mut self.out);
         self.study = asks.study;
         if asks.library && self.library.is_none() {
             self.ask_page(Ask::Library, now_ms);
@@ -425,6 +428,7 @@ impl App {
             asks.keys = false;
             asks.watch = None;
             asks.look = None;
+            asks.tone = false;
             asks.study = None;
             asks.library = false;
             asks.loudness = false;
@@ -467,6 +471,7 @@ impl App {
                         notes: &self.notes,
                         saver: (&mut self.saver, now_ms, self.still),
                         touched: self.grips.last().map(|grip| &grip.control),
+                        font: self.speaker.font(),
                     },
                     middle,
                     &mut self.strip,

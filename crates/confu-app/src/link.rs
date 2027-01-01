@@ -23,6 +23,7 @@ use std::collections::BTreeSet;
 
 use confu_engine::metronome::Click;
 use confu_engine::protocol::{Encoder, MAX_WRITE_VALUES};
+use confu_engine::status::Show;
 use confu_sdk::Expr;
 use confu_session::Effect;
 use confu_song::blend::Slots;
@@ -173,6 +174,8 @@ pub struct Link {
     selected: Option<Option<BlockId>>,
     /// Whether the engine was told to click; `None` when it was not.
     clicking: Option<(bool, Click)>,
+    /// Whether the plain tone was told to sound; `None` when it was not told.
+    toning: Option<bool>,
     /// Whether it was told to meter before the faders; `None` when it was not.
     prefader: Option<bool>,
     /// What each MIDI input does.
@@ -183,9 +186,9 @@ pub struct Link {
     follows: Option<Option<u8>>,
     /// The slot it was told to watch; `None` when it was not told.
     watching: Option<Option<u16>>,
-    /// The slot the engine looks at for the screen, and whether as a
-    /// spectrum, `None` until it was told.
-    looking: Option<Option<(u16, bool)>>,
+    /// The slot the engine looks at for the screen and what it makes of
+    /// it, `None` until it was told.
+    looking: Option<Option<(u16, Show)>>,
     /// The loudness has been on show, and the engine was told so.
     loudness: bool,
     measuring: bool,
@@ -205,6 +208,7 @@ impl Default for Link {
             told: Told::Stopped(Some(0.0)),
             selected: None,
             clicking: None,
+            toning: None,
             prefader: None,
             inputs: Inputs::default(),
             clocks: None,
@@ -476,6 +480,17 @@ impl Link {
         }
     }
 
+    /// Tells the engine whether the plain tone to tune by sounds; sends only
+    /// a change.
+    pub fn tone(&mut self, on: bool, out: &mut Outbox) {
+        if self.toning != Some(on) {
+            out.records(|e| {
+                e.tone(on);
+            });
+            self.toning = Some(on);
+        }
+    }
+
     /// Tells the engine where the channels' levels are measured; sends only
     /// a change.
     pub fn prefader(&mut self, on: bool, out: &mut Outbox) {
@@ -555,16 +570,16 @@ impl Link {
         true
     }
 
-    /// Tells the engine what the screen's picture is of, and whether it is
-    /// the spectrum; sends only a change.
-    pub fn look(&mut self, at: Option<(BlockId, bool)>, out: &mut Outbox) {
+    /// Tells the engine what the screen's picture is of and what it shows;
+    /// sends only a change.
+    pub fn look(&mut self, at: Option<(BlockId, Show)>, out: &mut Outbox) {
         let slots = self.held.as_ref().map(|patch| &patch.slots);
-        let slot = at.and_then(|(block, bands)| Some((wire(slots?.get(&block).copied()?), bands)));
+        let slot = at.and_then(|(block, show)| Some((wire(slots?.get(&block).copied()?), show)));
         if self.looking != Some(slot) {
             out.records(|e| {
                 e.look(
                     slot.map(|(slot, _)| slot),
-                    slot.is_some_and(|(_, bands)| bands),
+                    slot.map_or(Show::Wave, |(_, show)| show),
                 );
             });
             self.looking = Some(slot);
@@ -589,6 +604,7 @@ impl Link {
     fn forget(&mut self) {
         self.selected = None;
         self.clicking = None;
+        self.toning = None;
         self.prefader = None;
         self.inputs = Inputs::default();
         self.clocks = None;

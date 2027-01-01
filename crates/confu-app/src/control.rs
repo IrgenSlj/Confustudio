@@ -179,7 +179,7 @@ pub enum Target {
     Param(Param),
     /// The held step's velocity, timing, chance and the rest.
     Step(Field),
-    /// A song's tempo or swing.
+    /// A song's tempo or swing, or a track's fine tuning.
     Song(Dial),
 }
 
@@ -295,7 +295,7 @@ impl Target {
         match self {
             Target::Param(p) => p.bipolar(),
             Target::Step(f) => f.range.0 < 0 && f.range.1 > 0,
-            Target::Song(_) => false,
+            Target::Song(d) => matches!(d, Dial::Fine(_)),
         }
     }
 
@@ -308,14 +308,16 @@ impl Target {
     }
 }
 
-/// A knob on a song: its tempo, a whole beat a minute at a time, or a
-/// level of its swing, a hundredth.
+/// A knob on a song: its tempo, a whole beat a minute at a time, a level
+/// of its swing, a hundredth, or a track's tuning, a cent.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Dial {
     /// The song's tempo.
     Tempo(SongId),
     /// The swing of the song, a group or a track.
     Swing(Swing),
+    /// How far a track is tuned off its pitch, by its sequencer.
+    Fine(BlockId),
 }
 
 /// Whose swing: the three add up.
@@ -372,6 +374,7 @@ impl Dial {
             Dial::Swing(Swing::Song(_)) => Text::Swing,
             Dial::Swing(Swing::Group(_)) => Text::GroupSwing,
             Dial::Swing(Swing::Track(_)) => Text::TrackSwing,
+            Dial::Fine(_) => Text::TrackFine,
         }
     }
 
@@ -384,13 +387,17 @@ impl Dial {
                 tempo: value.round().clamp(min, max),
             },
             Dial::Swing(of) => of.set(((value * 100.0).round() / 100.0).clamp(min, max)),
+            Dial::Fine(track) => Command::SetTrackFine {
+                track,
+                cents: value.round().clamp(min, max),
+            },
         }
     }
 
     fn rest(self) -> f64 {
         match self {
             Dial::Tempo(_) => DEFAULT_TEMPO,
-            Dial::Swing(_) => 0.0,
+            Dial::Swing(_) | Dial::Fine(_) => 0.0,
         }
     }
 
@@ -398,6 +405,7 @@ impl Dial {
         match self {
             Dial::Tempo(song) => project.song(song).map(|s| s.tempo),
             Dial::Swing(of) => of.value(project),
+            Dial::Fine(track) => crate::banks::track(project, track).map(|t| t.fine),
         }
         .unwrap_or(self.rest())
     }
@@ -406,6 +414,7 @@ impl Dial {
         match self {
             Dial::Tempo(_) => TEMPOS,
             Dial::Swing(_) => (0.0, 1.0),
+            Dial::Fine(_) => (-confu_song::FINE, confu_song::FINE),
         }
     }
 
@@ -413,6 +422,7 @@ impl Dial {
         match self {
             Dial::Tempo(_) => 1.0 / (TEMPOS.1 - TEMPOS.0),
             Dial::Swing(_) => KEY_STEP,
+            Dial::Fine(_) => 0.5 / confu_song::FINE,
         }
     }
 
@@ -431,6 +441,8 @@ impl Dial {
             // To a tenth, where the song has one.
             Dial::Tempo(_) => format!("{} BPM", (value * 10.0).round() / 10.0),
             Dial::Swing(_) => format!("{:.0}%", value * 100.0),
+            Dial::Fine(_) if value > 0.0 => Text::CentsUp.with(value.round()),
+            Dial::Fine(_) => (value.round() + 0.0).to_string(),
         }
     }
 }

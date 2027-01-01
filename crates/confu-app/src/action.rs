@@ -262,6 +262,8 @@ pub enum Action {
     Cursor(isize),
     /// Turn the screen's slider wheel to this bank: no undo step.
     Bank(BankId),
+    /// The plain tone to tune by, on or off.
+    Tone,
     /// Change what the person works on.
     Select(Select),
     /// Cue a song, a pattern and song mode: no undo step, never saved.

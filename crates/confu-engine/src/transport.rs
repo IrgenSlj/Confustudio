@@ -43,6 +43,12 @@ impl Engine {
         self.metronome.set(click);
     }
 
+    /// Sounds the plain tone to tune by, an A at 440 Hz, beside the program
+    /// as the click is (runtime only, never in a song).
+    pub fn set_tone(&mut self, on: bool) {
+        self.metronome.tone = on;
+    }
+
     /// How it clicks.
     pub fn click_as(&self) -> Click {
         self.metronome.click()
@@ -72,7 +78,7 @@ impl Engine {
         self.metronome.counting()
     }
 
-    /// The click rendered with the most recent [`Engine::process`] call,
+    /// The click and the plain tone rendered with the most recent [`Engine::process`] call,
     /// aligned with its output when the call was at most `max_block`
     /// frames. Hosts add it to the monitored output only.
     pub fn click_buffer(&self) -> &[f32] {

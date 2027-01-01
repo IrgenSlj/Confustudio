@@ -35,9 +35,9 @@ fn records_round_trip() {
         .watch(Some(300))
         .watch(None)
         .measure(true)
-        .look(Some(300), true)
-        .look(Some(3), false)
-        .look(None, true)
+        .look(Some(300), Show::Bands)
+        .look(Some(3), Show::Pitch)
+        .look(None, Show::Bands)
         .meter(&meter)
         .click_as(click)
         .push(9, 4, -0.5)
@@ -50,9 +50,10 @@ fn records_round_trip() {
         .fine(9, -12.5)
         .midi_clock(2, true)
         .midi_follow(Some(15))
-        .midi_follow(None);
+        .midi_follow(None)
+        .tone(true);
     let ops: Vec<Op<'_>> = decode(&e.bytes).map(Result::unwrap).collect();
-    assert_eq!(ops.len(), 40);
+    assert_eq!(ops.len(), 41);
     let hold = |value| Op::Hold {
         slot: 9,
         param: 5,
@@ -74,7 +75,8 @@ fn records_round_trip() {
     assert_eq!(ops[36], fine);
     assert_eq!(ops[37], Op::MidiClock { port: 2, on: true });
     let follow = |port| Op::MidiFollow { port };
-    assert_eq!(ops[38..], [follow(Some(15)), follow(None)]);
+    assert_eq!(ops[38..40], [follow(Some(15)), follow(None)]);
+    assert_eq!(ops[40], Op::Tone { on: true });
     let push = Op::Push {
         slot: 9,
         param: 4,
@@ -91,13 +93,13 @@ fn records_round_trip() {
     assert_eq!(ops[21], Op::Watch { slot: Some(300) });
     assert_eq!(ops[22], Op::Watch { slot: None });
     assert_eq!(ops[23], Op::Measure { on: true });
-    let look = |slot, bands| Op::Look { slot, bands };
+    let look = |slot, show| Op::Look { slot, show };
     assert_eq!(
         ops[24..27],
         [
-            look(Some(300), true),
-            look(Some(3), false),
-            look(None, false)
+            look(Some(300), Show::Bands),
+            look(Some(3), Show::Pitch),
+            look(None, Show::Wave)
         ]
     );
     assert_eq!(

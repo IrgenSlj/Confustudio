@@ -6,7 +6,7 @@
 
 use confu_engine::status::{self, Status};
 use confu_session::Session;
-use confu_widgets::dots::{Grille, Led, Panel};
+use confu_widgets::dots::{Font, Grille, Led, Panel};
 use confu_widgets::paint;
 use confu_widgets::print::Dotted;
 use confu_widgets::strings::Text;
@@ -180,6 +180,8 @@ pub struct Glass<'a> {
     pub saver: (&'a mut Saver, f64, bool),
     /// What the last finger down on a control moves.
     pub touched: Option<&'a crate::control::Control>,
+    /// The speaker's letters.
+    pub font: &'a Font,
 }
 
 /// What the dot display says this frame, and its grille's textures.

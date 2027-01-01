@@ -31,6 +31,7 @@ use crate::pull;
 use crate::seq::light;
 
 pub(crate) mod draw;
+mod tuner;
 
 pub(crate) use draw::{reach, slider};
 
@@ -94,6 +95,8 @@ pub struct Wheel {
     /// The showing bank's tab takes the keyboard when the wheel next
     /// draws.
     pub focus: bool,
+    /// The plain tone to tune by sounds.
+    pub tone: bool,
 }
 
 /// How far the wheel reaches in from the glass's right edge.
@@ -170,6 +173,12 @@ pub fn show(
         touched,
     };
     sliders(&mut group, well, &on, led, tokens, asks);
+    if bank.id.page == banks::Page::Tune {
+        let keys = well.translate(vec2(wheel.swipe + COLUMN + COLUMN_GAP, 0.0));
+        let keys = keys.with_min_y(well.top() + WELL);
+        let keys = keys.with_max_x(keys.left() + 2.0 * COLUMN + COLUMN_GAP);
+        tuner::tone(&group, keys, wheel.tone, tokens, asks);
+    }
     rail(&mut group, carousel, (&all, wheel), led, tokens, asks);
 }
 

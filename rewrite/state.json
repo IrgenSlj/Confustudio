@@ -7,10 +7,6 @@
       "question": "On battery in Auto, what steady load and compile-to-first-frame time does the floor device record on the stress song? Include device, build, rate and block size for the CI comparison."
     },
     {
-      "row": "studio.tuner",
-      "question": "Shall it be built, once you have seen its design?"
-    },
-    {
       "row": "cutover.root-switch",
       "question": "Shall the new app take the site's root now?"
     },

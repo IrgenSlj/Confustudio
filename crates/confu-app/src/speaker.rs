@@ -99,6 +99,11 @@ pub struct Speaker {
 }
 
 impl Speaker {
+    /// The letters it spells with.
+    pub fn font(&self) -> &Font {
+        &self.font
+    }
+
     /// A display `width` holes across, spelling in `font`, silent until
     /// its first tick.
     pub fn new(font: Font, width: usize) -> Self {

@@ -342,7 +342,12 @@ pub fn letter(class: i32) -> &'static str {
 /// The note `semis` from the track's root, named as C4 is middle C.
 pub fn name(track: &Track, semis: i32) -> Option<String> {
     let midi = midi(track, semis)?;
-    Some(format!("{}{}", letter(midi), midi.div_euclid(12) - 1))
+    Some(called(midi))
+}
+
+/// What the MIDI key `key` is called, as C4 is middle C.
+pub fn called(key: i32) -> String {
+    format!("{}{}", letter(key), key.div_euclid(12) - 1)
 }
 
 /// What a key plays on `track`: the engine's pitches, in octaves from C4,

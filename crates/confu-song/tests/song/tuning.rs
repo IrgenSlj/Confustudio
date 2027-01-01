@@ -237,3 +237,35 @@ fn song_microtuning_reaches_the_engine_without_a_new_graph() {
     near(off(&project, "Bass").unwrap()[61], -50.0);
     near(off(&project, "Lead").unwrap()[64], -13.6863);
 }
+
+/// What a tuner asks: which key a pitch is, and how far off.
+#[test]
+fn studio_tuner_finds_the_nearest_key_of_the_scale() {
+    let equal = Project::factory();
+    let nearest = |project: &Project, hertz: f64| {
+        project.nearest_key(song(project), track(project, "Bass"), hertz)
+    };
+    let (key, cents) = nearest(&equal, 440.0).unwrap();
+    assert_eq!(key, 69);
+    near(cents, 0.0);
+    let (key, cents) = nearest(&equal, 440.0 * 2_f64.powf(-0.3 / 12.0)).unwrap();
+    assert_eq!(key, 69);
+    near(cents, -30.0);
+    // The just third is in tune with its own scale, and low in equal steps.
+    let just = tuned(Tuning::read("file", JUST, None).unwrap());
+    let third = 261.625_565_300_598_6 * 1.25;
+    let (key, cents) = nearest(&just, third).unwrap();
+    assert_eq!(key, 64);
+    near(cents, 0.0);
+    near(nearest(&equal, third).unwrap().1, -13.6863);
+    // A key the map leaves out is never the nearest.
+    let white = tuned(Tuning::read("file", SEVEN, Some(WHITE)).unwrap());
+    let keys = (200..400).filter_map(|hertz| Some(nearest(&white, f64::from(hertz))?.0));
+    assert!(
+        keys.into_iter()
+            .all(|key| ![1, 3, 6, 8, 10].contains(&(key % 12)))
+    );
+    for none in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+        assert_eq!(nearest(&equal, none), None, "{none} Hz");
+    }
+}

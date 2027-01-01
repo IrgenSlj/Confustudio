@@ -1,6 +1,7 @@
 //! Engine acceptance: sample-accurate timing at any block size, determinism,
 //! cycles, and the final limiter's true-peak ceiling.
 
+use confu_engine::status::Show;
 use confu_engine::{Engine, Patch};
 use confu_render::render_engine;
 use confu_sdk::TapPoint;
@@ -436,7 +437,7 @@ fn a_watched_module_is_measured_and_followed_through_a_live_edit() {
     e.watch(Some(999));
     assert_eq!(e.watching(), None, "no such module");
     e.watch(Some(out));
-    e.look(Some(out), false);
+    e.look(Some(out), Show::Wave);
 
     let heard = render_sliced(&mut e, 9_600, 128);
     assert_eq!(heard, render_sliced(&mut beat(128), 9_600, 128));
@@ -457,7 +458,7 @@ fn a_watched_module_is_measured_and_followed_through_a_live_edit() {
         high > 0.05 && wave.rms > 0.01 && wave.rms < high,
         "{wave:?}"
     );
-    e.look(Some(out), true);
+    e.look(Some(out), Show::Bands);
     let sight = e.sight().expect("a spectrum");
     assert!(
         sight.picture.db().eq(bands.db()),

@@ -27,5 +27,6 @@ mod strings;
 mod support;
 mod take;
 mod tempo;
+mod tuner;
 mod voices;
 mod zipper;

@@ -309,6 +309,10 @@ impl App {
             Action::Bank(bank) => {
                 return core::mem::replace(&mut self.views.wheel.bank, bank) != bank;
             }
+            Action::Tone => {
+                self.views.wheel.tone ^= true;
+                return true;
+            }
             Action::Panels(open) => return self.open(open),
             Action::Return(send) => return self.open_return(send, now_ms),
             Action::Master => return self.take_master(now_ms),

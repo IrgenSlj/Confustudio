@@ -840,5 +840,6 @@ mod tracks;
 mod trailer;
 mod transport;
 mod trips;
+mod tuner;
 mod waves;
 mod zoom;

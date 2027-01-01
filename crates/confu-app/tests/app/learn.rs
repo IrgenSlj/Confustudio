@@ -170,3 +170,19 @@ fn midi_cc_learn_the_settings_list_the_knobs() {
     assert_eq!(learned(&d), 0);
     assert!(!d.shows(&key));
 }
+
+/// The fine tuning beside the tuner, a track's own, is learned too.
+#[test]
+fn midi_cc_learn_a_knob_tunes_the_track() {
+    let mut d = Driver::new();
+    d.focus_track("Bass");
+    d.tap(Text::PreviousBank.name());
+    d.frame(Vec::new());
+    let fine = format!("Bass {}", Text::TrackFine.name());
+    learn(&mut d, &fine, 20);
+    for value in 65..=127 {
+        send(&mut d, 20, value);
+    }
+    let bass = d.track("Bass");
+    assert_eq!(d.app.session().project().tracks()[bass].fine, 100.0);
+}

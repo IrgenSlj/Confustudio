@@ -398,6 +398,32 @@ fn decibels(half: u8) -> f32 {
     FLOOR_DB + f32::from(half) / 2.0
 }
 
+/// What the screen asks to draw of a module.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Show {
+    /// Its waveform.
+    #[default]
+    Wave,
+    /// Its spectrum.
+    Bands,
+    /// The pitch of the note it plays, for the tuner.
+    Pitch,
+}
+
+impl Show {
+    const ALL: [Self; 3] = [Self::Wave, Self::Bands, Self::Pitch];
+
+    /// Its number in the protocol, from 1: 0 shows nothing.
+    pub(crate) const fn code(self) -> u16 {
+        self as u16 + 1
+    }
+
+    /// What a protocol number asks for.
+    pub(crate) fn from_code(code: u16) -> Option<Self> {
+        Self::ALL.get(usize::from(code).checked_sub(1)?).copied()
+    }
+}
+
 /// What the screen draws of a module.
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[expect(
@@ -409,6 +435,8 @@ pub enum Picture {
     Wave([i8; SCOPE_COLUMNS * 2]),
     /// How loud it is, band by band, in half decibels over [`FLOOR_DB`].
     Bands([u8; SPECTRUM_BANDS]),
+    /// The pitch of its note in hertz, where it plays just one.
+    Pitch(Option<f32>),
 }
 
 impl Picture {
@@ -429,7 +457,7 @@ impl Picture {
     pub fn columns(&self) -> impl Iterator<Item = [f32; 2]> + '_ {
         let wave: &[i8] = match self {
             Self::Wave(wave) => wave,
-            Self::Bands(_) => &[],
+            Self::Bands(_) | Self::Pitch(_) => &[],
         };
         (wave.chunks_exact(2)).map(|c| [f32::from(c[0]) / 127.0, f32::from(c[1]) / 127.0])
     }
@@ -437,7 +465,7 @@ impl Picture {
     /// Each band in decibels, the lowest first; none of a waveform.
     pub fn db(&self) -> impl Iterator<Item = f32> + '_ {
         let bands: &[u8] = match self {
-            Self::Wave(_) => &[],
+            Self::Wave(_) | Self::Pitch(_) => &[],
             Self::Bands(bands) => bands,
         };
         bands.iter().map(|&half| decibels(half))
@@ -626,6 +654,10 @@ impl Status {
                     put(SIGHT_AT + 2, &2u16.to_le_bytes());
                     put(SIGHT_AT + 8, bands);
                 }
+                Picture::Pitch(hz) => {
+                    put(SIGHT_AT + 2, &3u16.to_le_bytes());
+                    put(SIGHT_AT + 8, &hz.unwrap_or_default().to_le_bytes());
+                }
             }
         }
         let heard = self.heard.notes.as_slice();
@@ -711,6 +743,10 @@ impl Status {
             2 => Some(Picture::Bands(core::array::from_fn(|i| {
                 b[SIGHT_AT + 8 + i]
             }))),
+            3 => {
+                let hz = f32_at(SIGHT_AT + 8);
+                Some(Picture::Pitch((hz > 0.0).then_some(hz)))
+            }
             _ => None,
         };
         let sight = picture.map(|picture| Sight {

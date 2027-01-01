@@ -82,7 +82,7 @@ impl View {
             Page::Filter => Some(Self::Filter { live: false }),
             Page::Amp => Some(Self::Envelope),
             Page::Sound => synth.then_some(Self::Source),
-            Page::Mix | Page::Step => None,
+            Page::Mix | Page::Step | Page::Tune => None,
         }
     }
 

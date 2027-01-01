@@ -1,13 +1,14 @@
 //! What the interface measures: one module's sound, for the spectrum its
-//! pedal draws behind it; another's, for the picture on the screen; and the
-//! program's loudness. An engine keeps nothing
+//! pedal draws behind it; another's, for the picture or the tuner on the
+//! screen; and the program's loudness. An engine keeps nothing
 //! until its host makes room, and does nothing until the page asks.
 
 use confu_dsp::display::{FLOOR_DB, SCOPE_COLUMNS, SPECTRUM_BANDS, Scope, Spectrum};
 use confu_dsp::loudness::Meter;
+use confu_dsp::pitch::Tuner;
 
 use crate::Engine;
-use crate::status::{Bands, Loudness, Picture, Sight};
+use crate::status::{Bands, Loudness, Picture, Show, Sight};
 
 /// One module listened to, and what it played last.
 struct Place {
@@ -35,8 +36,9 @@ impl Place {
 pub(crate) struct Watch {
     pedal: Place,
     screen: Place,
-    /// Whether the screen draws a spectrum, not a waveform.
-    bands: bool,
+    /// What the screen draws of its module.
+    show: Show,
+    tuner: Tuner,
     spectrum: Spectrum,
     meter: Meter,
     measuring: bool,
@@ -51,6 +53,12 @@ impl Watch {
             {
                 place.scope.push(&out[..n]);
             }
+        }
+        if self.show == Show::Pitch
+            && self.screen.slot == Some(slot)
+            && let Some(out) = outputs.first()
+        {
+            self.tuner.push(&out[..n]);
         }
     }
 
@@ -83,7 +91,8 @@ impl Engine {
         self.watch = Some(Box::new(Watch {
             pedal: Place::new(),
             screen: Place::new(),
-            bands: false,
+            show: Show::default(),
+            tuner: Tuner::new(self.sample_rate),
             spectrum: Spectrum::new(self.sample_rate),
             meter: Meter::new(f64::from(self.sample_rate)),
             measuring: false,
@@ -100,12 +109,15 @@ impl Engine {
     }
 
     /// Watches the first output of the module in `slot` for the screen, or
-    /// none, as a spectrum (`bands`) or a waveform. As [`Engine::watch`].
-    pub fn look(&mut self, slot: Option<usize>, bands: bool) {
+    /// none, as `show` says. As [`Engine::watch`].
+    pub fn look(&mut self, slot: Option<usize>, show: Show) {
         let slot = slot.filter(|&slot| self.slot(slot).is_some());
         if let Some(watch) = &mut self.watch {
+            if watch.screen.slot != slot || watch.show != show {
+                watch.tuner.clear();
+            }
             watch.screen.turn(slot);
-            watch.bands = bands;
+            watch.show = show;
         }
     }
 
@@ -119,14 +131,18 @@ impl Engine {
     pub fn sight(&mut self) -> Option<Sight> {
         let watch = self.watch.as_mut()?;
         let (slot, scope) = (watch.screen.slot? as u16, &watch.screen.scope);
-        let picture = if watch.bands {
-            let mut db = [FLOOR_DB; SPECTRUM_BANDS];
-            watch.spectrum.bands(scope, &mut db);
-            Picture::bands(&db)
-        } else {
-            let mut columns = [0.0; SCOPE_COLUMNS * 2];
-            scope.columns(self.sample_rate, 0.0, &mut columns);
-            Picture::wave(&columns)
+        let picture = match watch.show {
+            Show::Wave => {
+                let mut columns = [0.0; SCOPE_COLUMNS * 2];
+                scope.columns(self.sample_rate, 0.0, &mut columns);
+                Picture::wave(&columns)
+            }
+            Show::Bands => {
+                let mut db = [FLOOR_DB; SPECTRUM_BANDS];
+                watch.spectrum.bands(scope, &mut db);
+                Picture::bands(&db)
+            }
+            Show::Pitch => Picture::Pitch(watch.tuner.hz()),
         };
         Some(Sight {
             slot,

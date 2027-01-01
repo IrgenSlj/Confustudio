@@ -2,14 +2,14 @@
 //! to four settings over three columns, a fourth as a knob. An
 //! instrument's volume is on none: the mixer's level is. While a step is held its own
 //! values come first; then Perform, the sound pages and its mixer
-//! channel; under the mixer the channel comes before Perform. The wheel
-//! wraps. Only params the engine has show.
+//! channel, and the tuner; under the mixer the channel comes before Perform.
+//! The wheel wraps. Only params the engine has show.
 
 use confu_modules::kit;
 use confu_song::{BlockId, Project, Slot, Track, TrackKind, descriptor};
 use confu_widgets::strings::Text;
 
-use crate::control::{Field, Held, Param, Target};
+use crate::control::{Dial, Field, Held, Param, Target};
 use crate::locks::Lock;
 
 /// Settings a bank, and the columns they stand in.
@@ -32,6 +32,8 @@ pub enum Page {
     Mix,
     /// The held step's own values.
     Step,
+    /// The track's tuning, beside the tuner.
+    Tune,
 }
 
 /// A bank by its page and its place among the page's banks: it holds
@@ -171,6 +173,7 @@ pub fn of(project: &Project, track: &Track, mixer: bool, held: Option<Held>) -> 
         all.push(main);
         all.extend(sound);
         all.extend(mix);
+        all.extend(split(Page::Tune, &[Text::BankTune], tune(track, module)));
     }
     all.retain(|b| !b.sliders.is_empty());
     all
@@ -452,7 +455,7 @@ fn drum_or_synth(
                 ("release", SlRelease),
                 ("level", SlVolume),
             ]),
-            Page::Main | Page::Mix | Page::Step => Vec::new(),
+            Page::Main | Page::Mix | Page::Step | Page::Tune => Vec::new(),
         };
     };
     if track.target_descriptor().id == kit::DESCRIPTOR.id {
@@ -496,7 +499,7 @@ fn drum_or_synth(
             .into_iter()
             .flatten()
             .collect(),
-        Page::Main | Page::Mix | Page::Step => Vec::new(),
+        Page::Main | Page::Mix | Page::Step | Page::Tune => Vec::new(),
     }
 }
 
@@ -528,6 +531,17 @@ fn own_drum(pad: usize, instrument: Named<'_>) -> Vec<Slider> {
     }
     let ids = kit::knobs(pad).map(|i| kit::DESCRIPTOR.params[i].id);
     ids.filter_map(|id| instrument(id, label(id))).collect()
+}
+
+/// How far `track` is tuned, if it plays notes the tuner can hear.
+fn tune(track: &Track, module: &str) -> Vec<Slider> {
+    let melodic = matches!(track.kind, TrackKind::Melodic { .. });
+    let fine = (melodic && module != "confu.midi_out").then(|| Slider {
+        target: Target::Song(Dial::Fine(track.seq)),
+        label: Text::TrackFine.name().to_owned(),
+        name: format!("{} {}", track.name, Text::TrackFine.name()),
+    });
+    fine.into_iter().collect()
 }
 
 /// The held step's own values, as the first version listed them: its

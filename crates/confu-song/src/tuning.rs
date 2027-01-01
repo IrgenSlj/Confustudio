@@ -291,6 +291,22 @@ impl Project {
         let own = track.tuning.as_deref();
         own.or_else(|| self.song(song).and_then(|s| s.tuning.as_deref()))
     }
+
+    /// The key whose pitch on `track` in `song` lies nearest to `hertz`, and
+    /// how far above that pitch it is, in cents.
+    pub fn nearest_key(&self, song: SongId, track: &Track, hertz: f64) -> Option<(u8, f64)> {
+        let heard = octaves(hertz / C4);
+        let table = self.tuning(song, track).map(Tuning::table);
+        let above = |key: u8| {
+            let off = table.as_ref().map_or(0.0, |t| t[usize::from(key)]);
+            let pitch = (f64::from(key) - f64::from(MIDDLE)) / 12.0 + off;
+            (key, (heard - pitch) * 1200.0)
+        };
+        (0..KEYS as u8)
+            .map(above)
+            .filter(|(_, cents)| cents.abs() <= CENTS)
+            .min_by(|a, b| a.1.abs().total_cmp(&b.1.abs()))
+    }
 }
 
 impl Reader<'_> {

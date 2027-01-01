@@ -104,6 +104,7 @@ impl App {
             Target::Song(Dial::Tempo(_)) => (None, "tempo"),
             Target::Song(Dial::Swing(Swing::Song(_))) => (None, "swing"),
             Target::Song(Dial::Swing(Swing::Group(of) | Swing::Track(of))) => (Some(of), "swing"),
+            Target::Song(Dial::Fine(track)) => (Some(track), "fine"),
             Target::Step(_) => return false,
         };
         let hold = grip.hold;
@@ -145,6 +146,9 @@ impl App {
             }
             (Some(of), "swing") if project.tracks().iter().any(|t| t.seq == of) => {
                 Target::Song(Dial::Swing(Swing::Track(of)))
+            }
+            (Some(of), "fine") if project.tracks().iter().any(|t| t.seq == of) => {
+                Target::Song(Dial::Fine(of))
             }
             (Some(block), param) => Target::Param(Param::of(project, block, param)?),
         };

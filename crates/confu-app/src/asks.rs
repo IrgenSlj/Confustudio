@@ -3,6 +3,7 @@
 
 use core::time::Duration;
 
+use confu_engine::status::Show;
 use confu_song::BlockId;
 use confu_widgets::strings::Text;
 use egui::accesskit::{self, ActionData};
@@ -58,9 +59,10 @@ pub struct Asks {
     pub wheel: Vec2,
     /// The block whose spectrum shows: the engine measures only that one.
     pub watch: Option<BlockId>,
-    /// The module the screen's picture is of, and whether it shows its
-    /// spectrum or its waveform.
-    pub look: Option<(BlockId, bool)>,
+    /// The module the screen's picture is of, and what it shows of it.
+    pub look: Option<(BlockId, Show)>,
+    /// The plain tone to tune by sounds.
+    pub tone: bool,
     /// The recording that shows and nothing is known of, by its digest.
     pub study: Option<String>,
     /// A sampler shows, so what the library has is wanted.

@@ -471,6 +471,14 @@ makes a shuffle.
   back to 0. It is the track's own, so a new instrument keeps it. A note that
   sounds keeps its pitch; the next one has the new one. Drums, pads and gear
   on a MIDI port have none.
+- **Tuner**: the last bank of a track that plays notes, one step back from
+  the first. Play one note: it names the key, how many cents off it is and its
+  pitch in hertz, and the track's member points at it on the ruler. The bar is
+  how wide it sounds: a vibrato or a chorus moves that far. It hears the
+  instrument before its pedals and against the song's own scale, and the
+  track's fine tuning is on the slider beside it. A chord has no one pitch, so
+  hold one key. **TONE** sounds a plain A at 440 Hz to hold another tuner or
+  instrument against; it stops when you leave the page.
 
 Different lengths drift apart and meet again. A 12-step hat over a 16-step
 kick lines up every 48 steps, which is three bars: instant polyrhythm from

@@ -9,9 +9,10 @@
 //! The engine measures only the one module that shows, as a waveform or a
 //! spectrum, and only while it does.
 
-use confu_engine::status::{self, Status};
+use confu_engine::status::{self, Show, Status};
 use confu_session::Session;
 use confu_song::{BlockId, Chain, Project, Slot, Step, Track, TrackKind, slot_of};
+use confu_widgets::dots::Font;
 use confu_widgets::strings::Text;
 use confu_widgets::style::colour;
 use confu_widgets::tokens::{Colours, Tokens};
@@ -37,6 +38,7 @@ mod hand;
 mod mix;
 mod recording;
 mod sound;
+mod tuner;
 
 use sound::View;
 
@@ -108,8 +110,9 @@ pub struct Scene<'a> {
     pub meters: &'a Meters,
     /// Motion is reduced: no light flashes.
     pub calm: bool,
-    /// The look.
+    /// The look, and the speaker's letters.
     pub tokens: &'a Tokens,
+    pub font: &'a Font,
 }
 
 /// What the sliders beside the picture shape.
@@ -122,6 +125,8 @@ enum Shows<'a> {
     Eq(usize),
     /// Its pan and its sends, from this one on.
     Sends(usize),
+    /// The pitch it plays.
+    Tuner,
 }
 
 impl<'a> Scene<'a> {
@@ -161,6 +166,9 @@ impl<'a> Scene<'a> {
                 _ => Shows::Eq(channel),
             });
         }
+        if page == Page::Tune {
+            return Some(Shows::Tuner);
+        }
         if page == Page::Main && quiet && !self.sound {
             return None;
         }
@@ -176,13 +184,15 @@ impl<'a> Scene<'a> {
 }
 
 /// What the picture's points do, in a line, if it has some.
-pub fn hint(scene: &Scene) -> Option<Text> {
-    Some(match scene.shows(&Focus::of(scene.session)?)? {
+pub fn hint(ctx: &egui::Context, scene: &Scene) -> Option<Text> {
+    let focus = Focus::of(scene.session)?;
+    Some(match scene.shows(&focus)? {
         Shows::Recording(..) if scene.taps.is_some() => Text::HintTaps,
         Shows::Recording(cuts, _) => recording::hint(&cuts),
         Shows::Sound(view, _) => view.hint(),
         Shows::Eq(_) => Text::HintEq,
         Shows::Sends(_) => Text::HintSends,
+        Shows::Tuner => tuner::hint(ctx, &focus),
     })
 }
 
@@ -222,6 +232,10 @@ pub fn show(ui: &mut Ui, rect: Rect, scene: &Scene, asks: &mut Asks) {
         }
         Some(Shows::Sends(first)) => {
             mix::sends(ui, rect, scene, (focus.track, first), asks);
+            return;
+        }
+        Some(Shows::Tuner) => {
+            tuner::show(ui, rect, scene, &focus, asks);
             return;
         }
         None => {}
@@ -469,7 +483,7 @@ fn wave(ui: &mut Ui, rect: Rect, scene: &Scene, focus: &Focus, ink: Color32, ask
     let Some(block) = ends(scene.session.project(), focus.track) else {
         return;
     };
-    asks.look = Some((block, false));
+    asks.look = Some((block, Show::Wave));
     let ui = node(ui, rect, PICTURE, (Role::Image, Text::Waveform.name()));
     let painter = ui.painter();
     let y = |x: f32| rect.center().y - x * rect.height() * 0.45;
@@ -738,7 +752,7 @@ fn spectrum(
     let Some(block) = block else {
         return;
     };
-    asks.look = Some((block, true));
+    asks.look = Some((block, Show::Bands));
     let Some(sight) = sight(scene, block) else {
         return;
     };

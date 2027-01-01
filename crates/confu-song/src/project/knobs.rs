@@ -62,6 +62,7 @@ impl Project {
         }
         let known = |d: &ModuleDescriptor| check_param_value(d, &to.param, 0.0).is_ok();
         (to.param == "swing" && self.topology.group(block).is_some())
+            || (to.param == "fine" && self.tracks.iter().any(|t| t.seq == block))
             || self.block_descriptor(block).is_some_and(known)
     }
 }

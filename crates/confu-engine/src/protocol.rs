@@ -28,7 +28,7 @@
 //! | 18   | `PreFader`  | `u16 on, u16 0`                                  |
 //! | 19   | `Watch`     | `u16 some, u16 slot`                             |
 //! | 20   | `Measure`   | `u16 on, u16 0`                                  |
-//! | 21   | `Look`      | `u16 what, u16 slot` (0 none, 1 wave, 2 bands)   |
+//! | 21   | `Look`      | `u16 what, u16 slot` (0 none, 1 wave, 2 bands, 3 pitch) |
 //! | 22   | `Meter`     | up to 64 runs of `u16 bars, u8 beats, u8 unit`   |
 //! | 23   | `ClickAs`   | `f32 level dB, u8 sound, u8 accent, u8 clicks, 0`|
 //! | 24   | `Push`      | `u16 slot, u16 param, f32 offset` (0 lets go)    |
@@ -38,6 +38,7 @@
 //! | 28   | `Fine`      | `u16 slot, u16 0, f32 cents`                     |
 //! | 29   | `MidiClock` | `u8 port, u8 on, u16 0`                          |
 //! | 30   | `MidiFollow`| `u8 port + 1 (0 none), u8 × 3 0`                 |
+//! | 31   | `Tone`      | `u16 on, u16 0`                                  |
 //!
 //! A `WriteData` at offset [`confu_sdk::TUNING`] tunes an instrument's keys
 //! ([`crate::fine`]): 128 values, or fewer to end it.
@@ -49,6 +50,7 @@
 use crate::Engine;
 use crate::metronome::{Click, Sound};
 use crate::receive::MPE;
+use crate::status::Show;
 use confu_sdk::{Expr, MAX_RUNS, Meter, Signature};
 
 /// A decoded record.
@@ -149,8 +151,13 @@ pub enum Op<'a> {
     Look {
         /// Its slot.
         slot: Option<u16>,
-        /// `true` for its spectrum, `false` for its waveform.
-        bands: bool,
+        /// What of it.
+        show: Show,
+    },
+    /// Sound the plain tone to tune by, or not ([`Engine::set_tone`]).
+    Tone {
+        /// `true` to sound it.
+        on: bool,
     },
     /// Report the program's loudness, or not ([`Engine::measure`]).
     Measure {
@@ -278,7 +285,7 @@ const EXPRS: [Expr; 5] = [
 /// Records `1..=VERSION` are applied. Records are only ever added, never
 /// changed, so an engine applies every record of a host with an equal or
 /// lower version ([`crate::hello`]).
-pub const VERSION: u16 = code::MIDI_FOLLOW;
+pub const VERSION: u16 = code::TONE;
 
 /// Record type codes.
 pub mod code {
@@ -342,6 +349,8 @@ pub mod code {
     pub const MIDI_CLOCK: u16 = 29;
     /// `MidiFollow`.
     pub const MIDI_FOLLOW: u16 = 30;
+    /// `Tone`.
+    pub const TONE: u16 = 31;
 }
 
 fn u16_at(b: &[u8], at: usize) -> u16 {
@@ -446,9 +455,15 @@ pub fn decode(bytes: &[u8]) -> impl Iterator<Item = Result<Op<'_>, usize>> {
                 (code::WATCH, 4) => Op::Watch {
                     slot: (u16_at(p, 0) != 0).then(|| u16_at(p, 2)),
                 },
-                (code::LOOK, 4) => Op::Look {
-                    slot: (u16_at(p, 0) != 0).then(|| u16_at(p, 2)),
-                    bands: u16_at(p, 0) == 2,
+                (code::LOOK, 4) => {
+                    let show = Show::from_code(u16_at(p, 0));
+                    Op::Look {
+                        slot: show.map(|_| u16_at(p, 2)),
+                        show: show.unwrap_or_default(),
+                    }
+                }
+                (code::TONE, 4) => Op::Tone {
+                    on: u16_at(p, 0) != 0,
                 },
                 (code::MEASURE, 4) => Op::Measure {
                     on: u16_at(p, 0) != 0,
@@ -578,7 +593,8 @@ pub fn apply(engine: &mut Engine, bytes: &[u8]) -> Result<usize, usize> {
             Op::ClickAs(click) => engine.set_click_as(click),
             Op::PreFader { on } => engine.set_prefader(on),
             Op::Watch { slot } => engine.watch(slot.map(usize::from)),
-            Op::Look { slot, bands } => engine.look(slot.map(usize::from), bands),
+            Op::Look { slot, show } => engine.look(slot.map(usize::from), show),
+            Op::Tone { on } => engine.set_tone(on),
             Op::Measure { on } => engine.measure(on),
             Op::CountIn { beats } => engine.count_in(beats.into()),
             Op::Push {
@@ -746,12 +762,20 @@ impl Encoder {
     }
 
     /// Appends a `Look`.
-    pub fn look(&mut self, slot: Option<u16>, bands: bool) -> &mut Self {
+    pub fn look(&mut self, slot: Option<u16>, show: Show) -> &mut Self {
         self.header(code::LOOK, 4);
-        let what = slot.map_or(0, |_| 1 + u16::from(bands));
+        let what = slot.map_or(0, |_| show.code());
         self.bytes.extend_from_slice(&what.to_le_bytes());
         self.bytes
             .extend_from_slice(&slot.unwrap_or_default().to_le_bytes());
+        self
+    }
+
+    /// Appends a `Tone`.
+    pub fn tone(&mut self, on: bool) -> &mut Self {
+        self.header(code::TONE, 4);
+        self.bytes.extend_from_slice(&u16::from(on).to_le_bytes());
+        self.bytes.extend_from_slice(&[0, 0]);
         self
     }
 

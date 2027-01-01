@@ -3,6 +3,7 @@
 //! The click is runtime state, never part of a song. It renders into its own
 //! buffer beside the program, so it never passes the master chain and never
 //! reaches a capture or an export: the host adds it to what the player hears.
+//! The plain tone to tune by sounds there too.
 
 use confu_dsp::math;
 use confu_sdk::{Bar, Meter, PPQ, Signature, Transport};
@@ -18,6 +19,11 @@ const PART: f32 = 0.5;
 const BAR_MODE: f32 = 2.756;
 /// Below this the click is silent and stops costing anything.
 const FLOOR: f32 = 1.0e-4;
+/// The plain tone: its pitch, its level (-18 dBFS) and how fast it comes and
+/// goes, its time constant in seconds.
+const TONE_HZ: f32 = 440.0;
+const TONE: f32 = 0.125_89;
+const TONE_SECONDS: f32 = 0.01;
 
 /// What a click sounds like.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -139,6 +145,8 @@ impl CountIn {
 pub struct Metronome {
     /// Click on every beat while playing.
     pub enabled: bool,
+    /// Sound the plain tone.
+    pub tone: bool,
     /// Frames each click waits, so it sounds with the program's latent
     /// audio (B5).
     pub late: u64,
@@ -158,6 +166,9 @@ pub struct Metronome {
     mode: f32,
     envelope: f32,
     decay: f32,
+    /// The tone's phase, from 0 to 1, and its level now.
+    tone_phase: f64,
+    tone_level: f32,
 }
 
 impl Metronome {
@@ -165,6 +176,7 @@ impl Metronome {
     pub fn new(sample_rate: f32, max_block: usize) -> Self {
         Self {
             enabled: false,
+            tone: false,
             late: 0,
             count_in: None,
             last_start: None,
@@ -178,6 +190,8 @@ impl Metronome {
             mode: 0.0,
             envelope: 0.0,
             decay: 0.0,
+            tone_phase: 0.0,
+            tone_level: 0.0,
         }
     }
 
@@ -286,6 +300,37 @@ impl Metronome {
         } else {
             0
         };
+        self.click_on(frame, n, offset, transport, meter);
+        self.sound_tone(offset, n);
+    }
+
+    /// Adds the plain tone to what clicks, coming and going without a step.
+    fn sound_tone(&mut self, offset: usize, n: usize) {
+        let to = if self.tone { TONE } else { 0.0 };
+        if to == 0.0 && self.tone_level == 0.0 {
+            return;
+        }
+        let keep = math::exp(-1.0 / (TONE_SECONDS * self.sample_rate));
+        let step = f64::from(TONE_HZ) / f64::from(self.sample_rate);
+        for x in &mut self.buffer[offset..offset + n] {
+            self.tone_level = to + keep * (self.tone_level - to);
+            *x += self.tone_level * math::sin(math::TAU * self.tone_phase as f32);
+            self.tone_phase = (self.tone_phase + step).fract();
+        }
+        if to == 0.0 && self.tone_level < FLOOR * TONE {
+            (self.tone_level, self.tone_phase) = (0.0, 0.0);
+        }
+    }
+
+    /// Renders what clicks into the buffer's `n` frames from `offset`.
+    fn click_on(
+        &mut self,
+        frame: u64,
+        n: usize,
+        offset: usize,
+        transport: &Transport,
+        meter: &Meter,
+    ) {
         // Frames before the engine's first, `late` back, are silence.
         let skip = usize::try_from(self.late.saturating_sub(frame)).map_or(n, |s| s.min(n));
         self.buffer[offset..offset + skip].fill(0.0);
@@ -404,6 +449,32 @@ mod tests {
             }
         }
         out
+    }
+
+    #[test]
+    fn studio_tuner_the_plain_tone_is_an_a_at_440_and_goes_without_a_step() {
+        let mut m = Metronome::new(48_000.0, 128);
+        let heard = |m: &mut Metronome, blocks: u64| -> Vec<f32> {
+            let still = Transport::default();
+            let block = |_| {
+                m.render(1_000, 128, 0, &still, &Meter::default());
+                m.buffer().to_vec()
+            };
+            (0..blocks).flat_map(block).collect()
+        };
+        assert!(heard(&mut m, 4).iter().all(|&x| x == 0.0), "off");
+        m.tone = true;
+        let on = heard(&mut m, 375);
+        let rises = on.windows(2).filter(|w| w[0] < 0.0 && w[1] >= 0.0).count();
+        assert!((439..=440).contains(&rises), "{rises} waves in a second");
+        let loud = on.iter().fold(0.0_f32, |a, x| a.max(x.abs()));
+        assert!((0.12..0.127).contains(&loud), "{loud}");
+        m.tone = false;
+        let off = heard(&mut m, 75);
+        let whole = [&on[on.len() - 1..], &off].concat();
+        // A 440 Hz wave at that level moves 0.0073 a frame at most.
+        assert!(whole.windows(2).all(|w| (w[1] - w[0]).abs() < 0.008));
+        assert!(off[off.len() - 128..].iter().all(|&x| x == 0.0), "silent");
     }
 
     #[test]

@@ -196,18 +196,33 @@ fn member(ui: &Ui, area: Rect, scene: &Scene, by: Pos2, line: &dyn Fn(f32) -> f3
         by.x + BESIDE
     };
     let to = to.clamp(area.left() + EDGE, area.right() - EDGE);
+    let x = walks(ui, scene, to);
+    stand(ui, scene, &focus, (x, line(x)), (by.x - x).signum());
+}
+
+/// The track's member on `ground` at `x`, once it has walked there; it
+/// looks ahead.
+pub fn stands(ui: &Ui, scene: &Scene, focus: &Focus, (x, ground): (f32, f32)) {
+    stand(ui, scene, focus, (walks(ui, scene, x), ground), 0.0);
+}
+
+/// Where the member is on its way to `to`.
+fn walks(ui: &Ui, scene: &Scene, to: f32) -> f32 {
     let time = if scene.calm { 0.0 } else { WALK };
     let id = Id::unique("picture member");
-    let x = ui.ctx().animate_value_with_time(id, to, time);
+    ui.ctx().animate_value_with_time(id, to, time)
+}
+
+fn stand(ui: &Ui, scene: &Scene, focus: &Focus, (x, ground): (f32, f32), look: f32) {
     let pose = Pose {
         k: band::hit_energy((scene.hit)(focus.track.seq) / 1000.0),
-        look: (by.x - x).signum(),
+        look,
         ..Pose::default()
     };
     let c = &scene.tokens.colours;
     let light = crate::seq::light(focus.track, scene.tokens)[1];
     let inks = [c.milk_50, c.grey_400, light];
-    let place = (band::member_of(focus.track), x, line(x), CELL);
+    let place = (band::member_of(focus.track), x, ground, CELL);
     band::draw(ui.painter(), place, inks, &pose, scene.calm);
 }
 

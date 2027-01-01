@@ -29,6 +29,7 @@ pub mod moving;
 pub mod noise;
 pub mod osc;
 pub mod oversample;
+pub mod pitch;
 pub mod rest;
 pub mod ring;
 pub mod saturate;
