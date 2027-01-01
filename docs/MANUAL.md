@@ -731,6 +731,8 @@ Its **SYNC** plays the take at the song's tempo, in the song's beat, and
 **QUANTIZE** puts cues, loops and jumps on the take's beats. In a loop **4**
 halves it and **8** doubles it; press **IN** or **OUT** and turn the wheel to
 trim that end, and press again when it fits. With two players,
-**MASTER** on one makes the other's SYNC follow it instead of the song. PL-1 takes one of
+**MASTER** on one makes the other's SYNC follow it instead of the song. The
+screen names the key a track sounds in, such as **Am 8A**, and lights it when it
+fits the other deck's: two such tracks mix without sour notes. PL-1 takes one of
 up to 4 minutes, 1 on a phone. The metronome is never
 recorded.

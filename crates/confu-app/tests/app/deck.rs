@@ -364,6 +364,7 @@ pub fn library(names: &[&str]) -> Vec<(confu_song::SampleRef, Option<confu_asset
                 step: rate,
                 peaks: vec![[200, 100, 50]; 61 + i],
                 grid: None,
+                key: None,
             };
             (sample, (i != 1).then_some(wave))
         })

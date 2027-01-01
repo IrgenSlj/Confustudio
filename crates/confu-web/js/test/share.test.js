@@ -96,7 +96,8 @@ test('studio.take-tempo: a take keeps its bars and their ticks, and a player rea
   assert.deepEqual(grid, [960, 0, 3840, cues[1], 3840, frames, 0], '960 ticks a beat, two bars and the end');
   const { wave } = await decode(take.file, { seconds: 600, bytes: 1 << 26 }, true);
   const words = new Uint32Array(wave.slice(12, 16 + 4 * grid.length).buffer);
-  assert.deepEqual([...words], [4 * grid.length, ...grid]);
+  // The first word's top byte is the key: two bars tell none.
+  assert.deepEqual([...words], [0xff00_0000 + 4 * grid.length, ...grid]);
 
   // Ended inside its second bar it knows the first; inside the first, none.
   for (const bars of [2, 1]) {

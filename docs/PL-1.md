@@ -161,6 +161,14 @@ The deck plays only when told to: it starts paused, after a load too.
   four. A track slower than about 85 may count double. When its parts
   disagree on the beat (a tempo that moves, no clear beat, under 32 beats),
   it has none: a wrong beat is worse than no beat.
+- **The key of a track** is found in its sound when it is read: how much each
+  note rings, held against the 24 major and minor keys. Where two keys fit
+  almost as well, or nothing rings as notes, it has none: a wrong key is
+  worse than no key. The screen names the key the deck sounds in now, so the
+  tempo fader moves it: `Am` and its place on the wheel of fifths, `8A`. Its
+  plate lights when another deck's goes with it: the same key, its relative
+  or a fifth away, and no more than 0.3 of a semitone apart. BROWSE lists
+  each track's own.
 - **MASTER** makes the player the one the others' SYNC follows, tempo and
   beat, whether the song plays or not. One player leads at a time; it may
   keep to the song itself. Paused, it holds the others at its tempo. Alone

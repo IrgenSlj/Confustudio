@@ -11,6 +11,9 @@ const NAME = 'confu.sounds';
 export const PCM = 'pcm';
 const PACKED = '.packed';
 const WAVE = '.wave';
+/** The byte of a wave, and of a card, that names the key it is in
+ * (crates/confu-assets/src/wave.rs): 0 in one drawn before keys were told. */
+const KEY_AT = 15;
 /** Digest of a file → the digest of its sound, its name and size, the `card`
  * a list draws of it and its place `n`, from the first kept; `gone` once it
  * was taken from the list while something played it. */
@@ -156,6 +159,12 @@ export class Sounds {
       wave = drawn.wave;
       // A full disk: it is made again the next time.
       await this.drawn(hash, drawn).catch(() => {});
+    } else if (wave[KEY_AT] === 0 && !inPages(bytes.subarray(KEY_BYTES))) {
+      // Its key alone: only the file it came in knew its bars for sure.
+      const key = (await draw(hash)).wave[KEY_AT];
+      const keyed = (drawn) => drawn && Uint8Array.from(drawn, (byte, i) => (i === KEY_AT ? key : byte));
+      wave = keyed(wave);
+      await this.told(hash, (sound) => ({ ...sound, card: keyed(sound.card) }), (pcm) => pcm.put(wave, hash + WAVE)).catch(() => {});
     }
     return { name: listed.find((sound) => sound.hash === hash)?.name ?? '', bytes, wave };
   }

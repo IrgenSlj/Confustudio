@@ -6,6 +6,7 @@
 extern crate alloc;
 
 pub mod beat;
+mod chroma;
 pub mod cuts;
 pub mod grid;
 pub mod pages;
@@ -13,6 +14,7 @@ pub mod parts;
 pub mod sha256;
 pub mod study;
 pub mod take;
+pub mod tonality;
 pub mod wave;
 
 use alloc::vec::Vec;

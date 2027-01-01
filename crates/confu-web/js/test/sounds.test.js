@@ -109,7 +109,8 @@ test('pattern.E2: a device takes a sound as long as it has room for, and says ho
   const { bytes, wave, card } = await decodeWav(wav(8000), room);
   assert.equal(bytes.length, 48 + 4 * 8000);
   const [rate, frames, step, bars] = [0, 4, 8, 12].map((at) => new DataView(wave.buffer, wave.byteOffset).getUint32(at, true));
-  assert.deepEqual([rate, frames, bars, wave.length], [8000, 8000, 0, 16 + 3 * Math.ceil(frames / step)]);
+  // No bars, and in the top byte no key.
+  assert.deepEqual([rate, frames, bars, wave.length], [8000, 8000, 0xff00_0000, 16 + 3 * Math.ceil(frames / step)]);
   assert.deepEqual([card.length, card[4]], [16 + 3 * 88, wave[4]]);
   await assert.rejects(decodeWav(wav(480_001), room), { message: 'This device takes a sound of up to 1 min.' });
   await assert.rejects(decodeWav(wav(10), { ...room, bytes: 50 }), { message: 'This device takes a sound of up to 1 min.' });
@@ -259,4 +260,21 @@ test('studio.library: a player gets a recording with its wave, drawn once where 
   assert.equal(draws, 2);
   assert.deepEqual([...(await new Sounds(disk).list())[0].card], [7]);
   assert.equal(await new Sounds(disk).take('00'.repeat(32), draw), undefined);
+});
+
+test('pl1.key-display: a recording kept before keys were told gets its own, and keeps its bars', async () => {
+  const disk = new Disk();
+  const old = (n) => new Uint8Array(20).fill(n).fill(0, 15, 16);
+  const { hash } = await new Sounds(disk).import(file('set.wav', 1, 10, 20), async (from) => ({
+    ...(await decode(from)), wave: old(3), card: old(4),
+  }));
+  let draws = 0;
+  const draw = async () => {
+    draws++;
+    return { wave: new Uint8Array(20).fill(9), card: new Uint8Array(20).fill(9) };
+  };
+  const keyed = (n) => [...new Uint8Array(20).fill(n).fill(9, 15, 16)];
+  for (let i = 0; i < 2; i++) assert.deepEqual([...(await new Sounds(disk).take(hash, draw)).wave], keyed(3));
+  assert.deepEqual([...(await new Sounds(disk).list())[0].card], keyed(4));
+  assert.equal(draws, 1, 'listened to once');
 });

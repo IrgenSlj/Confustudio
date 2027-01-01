@@ -324,6 +324,7 @@ mod tests {
             step: STEP,
             peaks,
             grid: None,
+            key: None,
         }
     }
 

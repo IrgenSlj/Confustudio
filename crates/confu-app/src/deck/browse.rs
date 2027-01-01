@@ -23,11 +23,12 @@ const TOP: f32 = 80.0;
 const TALL: f32 = 32.0;
 const PITCH: f32 = 38.0;
 const WORDS: f32 = 1.35;
-/// The columns: a take's wave, its name, tempo and length.
+/// The columns: a take's wave, its name, tempo, key and length.
 const WAVE: f32 = 10.0;
 const NAME: f32 = 110.0;
-const BPM: f32 = 364.0;
-const TIME: f32 = 452.0;
+const BPM: f32 = 338.0;
+const KEY: f32 = 412.0;
+const TIME: f32 = 462.0;
 
 impl Pen<'_> {
     /// Draws the page of the player `slot`, whose deck has `own`, its rows and
@@ -42,7 +43,12 @@ impl Pen<'_> {
         let c = &self.tokens.colours;
         let (tall, pitch) = (TALL * larger, PITCH * larger);
         self.say(LEFT, 29.0, Text::Library.name(), TITLE, c.screen_ink);
-        for (x, text) in [(NAME, Text::Title), (BPM, Text::Bpm), (TIME, Text::Time)] {
+        for (x, text) in [
+            (NAME, Text::Title),
+            (BPM, Text::Bpm),
+            (KEY, Text::KeyBox),
+            (TIME, Text::Time),
+        ] {
             let words = text.name().to_uppercase();
             self.say(LEFT + x, 69.5, &words, CAPTION, c.grey_500);
         }
@@ -202,6 +208,7 @@ impl Pen<'_> {
         words(NAME, &take.sample.name);
         if let Some(clock) = take.clock() {
             words(BPM, &tempo(take.beat(0.0), 1.0, 1));
+            words(KEY, &take.key().map_or_else(String::new, |key| key.wheel()));
             words(TIME, &clock);
         }
     }

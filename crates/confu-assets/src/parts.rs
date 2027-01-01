@@ -270,6 +270,7 @@ mod tests {
             step: 480,
             peaks: peaks.collect(),
             grid: Grid::new(960, (0..=bars.len()).map(line).collect()).filter(|_| knows),
+            key: None,
         }
     }
 

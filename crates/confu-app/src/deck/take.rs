@@ -4,6 +4,7 @@
 use std::sync::Arc;
 
 use confu_assets::parts::Auto;
+use confu_assets::tonality::Tonality;
 use confu_assets::wave::{BANDS, Wave};
 use confu_sdk::track::{CUES, Point, Track};
 use confu_song::SampleRef;
@@ -78,6 +79,11 @@ impl Take {
         let wave = self.wave.as_ref()?;
         let rate = f64::from(wave.rate);
         Some(wave.grid.as_ref()?.beat(seconds * rate) / rate)
+    }
+
+    /// The key it was made in, if its sound tells one.
+    pub fn key(&self) -> Option<Tonality> {
+        self.wave.as_ref()?.key
     }
 
     /// Where AUTO CUE puts cues: [`Wave::parts`], once its wave is here.
@@ -159,6 +165,11 @@ pub(crate) struct Place {
 }
 
 impl Place {
+    /// Semitones its speed raises the take's sound.
+    pub fn higher(&self) -> f64 {
+        12.0 * f64::from(self.speed).log2()
+    }
+
     /// The deck before the engine has said anything: at its cue, with the
     /// `cues` it is to have.
     pub fn waiting(take: &Take, cues: &Cues, hands: (bool, f32)) -> Self {
@@ -229,6 +240,16 @@ pub(crate) struct Seen<'a> {
 }
 
 impl Seen<'_> {
+    /// Whether `key`, so many semitones higher, goes with what another
+    /// player than `id` has on its deck.
+    pub fn blends(&self, id: usize, key: Tonality, higher: f64) -> bool {
+        (self.takes.iter().enumerate())
+            .filter(|&(other, _)| other != id)
+            .filter_map(|(_, own)| own.as_ref())
+            .filter_map(|(take, place)| Some((take.key()?, place.higher())))
+            .any(|other| key.blends(higher, other))
+    }
+
     /// TRACK forward on the player `id`: the take after its own in the
     /// library, the first for one that has none.
     pub fn next(&self, id: usize) -> Option<Action> {
@@ -265,6 +286,7 @@ mod tests {
             step: 480,
             peaks: half([255, 0, 0]).chain(half([0, 0, 51])).collect(),
             grid: None,
+            key: None,
         });
         take
     }

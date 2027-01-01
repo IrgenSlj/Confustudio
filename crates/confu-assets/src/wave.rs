@@ -3,7 +3,9 @@
 
 use alloc::vec::Vec;
 
+use crate::chroma::Chroma;
 use crate::grid::Grid;
+use crate::tonality::Tonality;
 use crate::{HEADER_BYTES, Header};
 
 /// Low, middle and high.
@@ -12,6 +14,10 @@ pub const BANDS: usize = 3;
 const COLUMNS: u32 = 100;
 /// Where the low band ends and where the high one begins, in Hz.
 const SPLITS: [f32; 2] = [180.0, 2_500.0];
+/// Bits of the grid's length as kept; over them stands the key, or [`NO_KEY`]
+/// where the recording tells none. A wave kept before keys has 0 there.
+const GRID_BITS: u32 = 24;
+const NO_KEY: u8 = 255;
 
 /// A recording's three bands.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -26,6 +32,8 @@ pub struct Wave {
     pub peaks: Vec<[u8; BANDS]>,
     /// Its bar lines, if it knows them.
     pub grid: Option<Grid>,
+    /// The key it is in, if its sound tells one.
+    pub key: Option<Tonality>,
 }
 
 impl Wave {
@@ -44,7 +52,9 @@ impl Wave {
     #[must_use]
     pub fn bytes(&self) -> Vec<u8> {
         let grid = self.grid.as_ref().map(Grid::bytes).unwrap_or_default();
-        let head = [self.rate, self.frames, self.step, grid.len() as u32];
+        let key = self.key.map_or(NO_KEY, Tonality::byte);
+        let long = grid.len() as u32 | u32::from(key) << GRID_BITS;
+        let head = [self.rate, self.frames, self.step, long];
         let mut bytes: Vec<u8> = head.into_iter().flat_map(u32::to_le_bytes).collect();
         bytes.extend(grid);
         bytes.extend(self.peaks.iter().flatten());
@@ -77,8 +87,10 @@ impl Wave {
     pub fn parse(bytes: &[u8]) -> Option<Self> {
         let (head, peaks) = bytes.split_first_chunk::<16>()?;
         let (head, _) = head.as_chunks();
-        let [rate, frames, step, grid] = [0, 1, 2, 3].map(|i| u32::from_le_bytes(head[i]));
-        let (grid, peaks) = peaks.split_at_checked(grid as usize)?;
+        let [rate, frames, step, long] = [0, 1, 2, 3].map(|i| u32::from_le_bytes(head[i]));
+        let key = Tonality::of_byte((long >> GRID_BITS) as u8);
+        let long = long & ((1 << GRID_BITS) - 1);
+        let (grid, peaks) = peaks.split_at_checked(long as usize)?;
         let (peaks, rest) = peaks.as_chunks();
         let whole = rate > 0 && step > 0 && rest.is_empty();
         (whole && peaks.len() == frames.div_ceil(step) as usize).then(|| Self {
@@ -87,6 +99,7 @@ impl Wave {
             step,
             peaks: peaks.to_vec(),
             grid: Grid::parse(grid),
+            key,
         })
     }
 }
@@ -103,6 +116,8 @@ pub struct Drawing {
     heard: u32,
     /// The highest of each band in each column begun.
     columns: Vec<[f32; BANDS]>,
+    /// How much each note rings.
+    chroma: Chroma,
 }
 
 impl Drawing {
@@ -117,6 +132,7 @@ impl Drawing {
             cut: SPLITS.map(cut),
             state: [[0.0; 2]; 2],
             heard: 0,
+            chroma: Chroma::new(header.rate),
             columns: Vec::with_capacity(header.frames.div_ceil(step) as usize),
         }
     }
@@ -152,6 +168,7 @@ impl Drawing {
         };
         for (l, r) in left.as_chunks().0.iter().zip(right.as_chunks().0) {
             let x = 0.5 * (f32::from_le_bytes(*l) + f32::from_le_bytes(*r));
+            self.chroma.hear(x);
             let mut under = [0.0; 2];
             for ((state, cut), under) in self.state.iter_mut().zip(self.cut).zip(&mut under) {
                 state[0] += cut * (x - state[0]);
@@ -181,6 +198,7 @@ impl Drawing {
             step: self.step,
             peaks: self.columns.iter().map(|c| c.map(small)).collect(),
             grid: None,
+            key: self.chroma.key(),
         })
     }
 }
@@ -268,6 +286,7 @@ mod tests {
         let mut wave = tones(&[(440.0, 0.5)]);
         assert_eq!(Wave::parse(&wave.bytes()).as_ref(), Some(&wave));
         wave.grid = Grid::new(960, [line(0, 3_840), line(4_000, 0)].into());
+        wave.key = Some(Tonality::new(9, true));
         let bytes = wave.bytes();
         assert_eq!(Wave::parse(&bytes), Some(wave));
         assert_eq!(Wave::parse(&bytes[..bytes.len() - 3]), None);

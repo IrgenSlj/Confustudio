@@ -546,6 +546,7 @@ strings! {
     LoadPicked: "Load", "Put the picked take on the deck.";
     OpenFile: "Open file", "Bring in a sound file.";
     Title: "Title";
+    KeyFits: "fits the other deck";
     Time: "Time";
     Loop: "Loop";
     NotSet: "not set";

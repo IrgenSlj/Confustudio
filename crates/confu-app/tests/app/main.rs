@@ -787,6 +787,7 @@ mod automation;
 mod bay;
 mod curves;
 mod deck;
+mod deck_key;
 mod desk;
 mod dice;
 mod edges;

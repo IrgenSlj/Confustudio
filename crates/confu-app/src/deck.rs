@@ -43,6 +43,8 @@ const TEMPO: f32 = 18.0;
 const LINE: f32 = 15.0;
 const ROW: f32 = 13.0;
 const CAPTION: f32 = 11.0;
+/// How wide the plate of a key is.
+const KEY: f32 = 76.0;
 /// The playhead close up, and points a second there for a column a point.
 const PLAYHEAD: f32 = 524.0;
 const COLUMNS: f32 = 96.0;
@@ -191,6 +193,12 @@ pub fn show(
         Some((take, _)) => {
             if let Some(length) = take.seconds() {
                 said.extend([" · ", &time(length)]);
+            }
+            if let Some((key, fits)) = pen.key(slot) {
+                said.extend([" · ", &key]);
+                if fits {
+                    said.extend([" · ", Text::KeyFits.name()]);
+                }
             }
         }
         None => {}
@@ -530,6 +538,33 @@ impl Pen<'_> {
         from - 10.0
     }
 
+    /// The key the player `id` sounds in, by its letter and its place on the
+    /// wheel, and whether another deck's goes with it; none when its take
+    /// tells none.
+    fn key(&self, id: usize) -> Option<(String, bool)> {
+        let (take, place) = self.seen.takes[id].as_ref()?;
+        let (key, higher) = (take.key()?, place.higher());
+        let sounds = key.raised(higher);
+        let words = format!("{} {}", sounds.letter(), sounds.wheel());
+        Some((words, self.seen.blends(id, key, higher)))
+    }
+
+    /// That key on a plate around `y` up to `x`, light when another deck's
+    /// goes with it; where it starts, `x` itself without a key.
+    fn key_to(&self, x: f32, y: f32, id: usize) -> f32 {
+        let Some((words, fits)) = self.key(id) else {
+            return x;
+        };
+        let c = &self.tokens.colours;
+        let (face, ink) = if fits {
+            (c.screen_key_on, c.screen_key_on_ink)
+        } else {
+            (c.ink_800, c.screen_ink)
+        };
+        self.plate(self.chip(x - KEY, y, [KEY, 24.0]), face, (&words, ROW, ink));
+        x - KEY
+    }
+
     /// The deck's take: what it is, close up on the playhead, and whole.
     fn deck(&self, id: usize, take: &Take, place: &Place) {
         let c = &self.tokens.colours;
@@ -547,7 +582,8 @@ impl Pen<'_> {
             CAPTION,
             grey,
         );
-        self.say_to(RIGHT, 64.0, &time(place.at), LINE, grey);
+        let at = self.say_to(RIGHT, 64.0, &time(place.at), LINE, grey);
+        self.key_to(at.left() - self.corner.x - 14.0, 64.0, id);
         self.close(id, [86.0, 288.0], take, place);
         let whole = Stands::Mirrored;
         self.whole(id, [LEFT, RIGHT], [302.0, FOOT], whole, (take, place));
@@ -580,7 +616,7 @@ impl Pen<'_> {
             let unit = self.say_to(by, line + 1.0, "BPM", CAPTION, c.grey_500);
             let bpm = tempo(place.beat, place.speed.into(), 2);
             let bpm = self.say_to(unit.left() - self.corner.x - 8.0, line, &bpm, LINE, c.led);
-            let room = bpm.left() - self.corner.x - 12.0;
+            let room = self.key_to(bpm.left() - self.corner.x - 14.0, line, id) - 12.0;
             self.title([174.0, room], line, take, LINE, c.screen_ink);
             self.close(id, [top + 30.0, top + 142.0], take, place);
             let x = [half + 24.0, half + 382.0];
