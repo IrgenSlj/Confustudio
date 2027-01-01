@@ -7,10 +7,12 @@ import { boot } from './page.js';
 /** How far behind the engine the speaker is, as a wireless one, whatever this
  * machine plays through. */
 const BEHIND = 0.15;
-/** Milliseconds a report may reach the screen off a bare timer for the same
- * moment, either way: half of what the speaker is behind. The timer has the
- * machine's own lateness, 2 here and 70 where all runs 14 times slower. A
- * frame's own time stamp would not do: it is as old as the frame is slow. */
+/** Milliseconds a report may reach the screen before its sound, or after a
+ * bare timer for the same moment: half of what the speaker is behind. The
+ * timer has the machine's own lateness, 2 here and 135 where all runs slower;
+ * a frame takes only the newest of the reports that piled up, so there it may
+ * well beat the timer. A frame's own time stamp would not do: it is as old as
+ * the frame is slow. */
 const OFF = (1000 * BEHIND) / 2;
 /** Reports to time: the first few were on their way when the speaker fell behind. */
 const [REPORTS, EARLY] = [40, 5];
@@ -61,6 +63,6 @@ export async function heard(page, url) {
   if (late.length < REPORTS) throw new Error(`the screen took ${late.length} reports as they were heard`);
   const [reports, timers] = [late, own].map((times) => times.slice(EARLY).sort((a, b) => a - b)[(times.length - EARLY) >> 1]);
   const said = `half of the reports reach the screen ${reports.toFixed(1)} ms after their sound, of bare timers ${timers.toFixed(1)}`;
-  if (!(Math.abs(reports - timers) < OFF)) throw new Error(said);
+  if (!(reports > -OFF && reports < timers + OFF)) throw new Error(said);
   return said;
 }

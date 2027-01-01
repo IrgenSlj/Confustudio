@@ -17,7 +17,7 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { extname, join, normalize, sep } from 'node:path';
 
-import { HEARD, PLAYING, SILENCE, SOUND, STOPPED, UNHURT, boot, holds, press, steps } from './page.js';
+import { HEARD, NAMES, PLAYING, SILENCE, SOUND, STOPPED, UNHURT, boot, holds, press, steps } from './page.js';
 import { Journeys } from './evidence.js';
 import { blend, faceControls, fingerLoads, landscapeDrawer, set } from './faces.js';
 import { heard } from './heard.js';
@@ -449,27 +449,20 @@ async function editAndUndo(page, mod) {
 }
 
 /** Tab walks every mirrored control in order, then leaves the page;
- * Shift+Tab comes back to the last (input.tab-leaves-canvas). */
+ * Shift+Tab comes back to the last (input.tab-leaves-canvas). The song stands
+ * still: each pattern it came to could have other controls. */
 async function tabOut(page) {
+  await stop(page);
   const FOCUSED = `(() => { const el = document.activeElement; return el?.closest('#mirror') ? el.getAttribute('aria-label') ?? el.textContent : null; })()`;
-  const there = () => page.eval(`[...document.querySelectorAll('#mirror *')].filter((el) => el.tabIndex === 0).map((el) => el.getAttribute('aria-label') ?? el.textContent)`);
-  let controls = await there();
-  let walked;
-  // The song plays on, and each pattern it comes to may have other controls
-  // (the first has none before it): a walk counts where they stayed.
-  for (let changed = true, walks = 0; changed && walks < 4; walks++) {
-    if (controls.length < 40) throw new Error(`only ${controls.length} controls to walk`);
-    await page.eval(`document.activeElement?.blur(), true`);
-    walked = [];
-    // Past the last control the browser takes the focus; headless, with no
-    // address bar to take it, it wraps to the first.
-    for (let i = 0; i < controls.length; i++) {
-      await page.key('Tab', 'Tab');
-      walked.push(await page.eval(FOCUSED));
-    }
-    const now = await there();
-    changed = now.join('|') !== controls.join('|');
-    if (changed) controls = now;
+  const controls = await page.eval(NAMES);
+  if (controls.length < 40) throw new Error(`only ${controls.length} controls to walk`);
+  await page.eval(`document.activeElement?.blur(), true`);
+  const walked = [];
+  // Past the last control the browser takes the focus; headless, with no
+  // address bar to take it, it wraps to the first.
+  for (let i = 0; i < controls.length; i++) {
+    await page.key('Tab', 'Tab');
+    walked.push(await page.eval(FOCUSED));
   }
   if (walked.join('|') !== controls.join('|')) {
     const at = walked.findIndex((name, i) => name !== controls[i]);
@@ -640,6 +633,8 @@ try {
         await page.eval(`document.getElementById('ui').focus(), new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))`);
         await page.key('Escape', 'Escape');
         await page.until(`document.activeElement === document.getElementById('ui')`, 'Escape gives the canvas the keys');
+        if (!(await page.eval(PLAYING))) await page.key('Space', ' ');
+        await page.until(`${PLAYING} && ${HEARD} > ${SOUND}`, 'the song plays on');
       }));
     await journey('the set\'s bar adds, takes away and scrolls between faces', () => set(page));
     await journey('studio.semantic: mirror keys and ranges operate independent faces', () =>
