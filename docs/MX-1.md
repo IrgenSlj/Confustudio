@@ -105,7 +105,8 @@ monotony and the cut width.
   [split cue](PLATFORM.md#dj-cue) the pocket DJ uses. At BOTH, Headphone
   Mix runs from cue through an equal-gain balance to master; split, the
   mix knob has no effect. Level and its soft clip apply in every place.
-  The browser sends this phones bus to its stereo device during the prepared blend.
+  The browser plays this phones bus on outputs 3–4 of a device that has
+  four, and on any other in place of the master while a CUE is on.
 
 ## Outputs
 

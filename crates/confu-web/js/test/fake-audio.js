@@ -56,6 +56,8 @@ export class FakeDevices extends EventTarget {
   constructor(ids = [], { named = true } = {}) {
     super();
     this.ids = new Set(['', ...ids]);
+    /** How many channels a device plays, where it is not two. */
+    this.channels = new Map();
     this.named = named;
     this.contexts = [];
   }
@@ -83,6 +85,50 @@ export class FakeDevices extends EventTarget {
   }
 }
 
+/** Where a context's sound leaves: two channels, until the page asks for
+ * as many as the device has. */
+class FakeDestination {
+  constructor(context) {
+    this.context = context;
+    /** `[node, output]` of each connection. */
+    this.cables = [];
+    this.channels = 2;
+  }
+
+  get connected() {
+    return this.cables.map(([node]) => node);
+  }
+
+  get maxChannelCount() {
+    return this.context.devices.channels.get(this.context.sinkId) ?? 2;
+  }
+
+  get channelCount() {
+    return this.channels;
+  }
+
+  set channelCount(count) {
+    if (count < 1 || count > this.maxChannelCount) throw new DOMException(`${count} channels`, 'IndexSizeError');
+    this.channels = count;
+  }
+
+  /** Adds `block`, a node's output, to `out` at `at`, mixed up or down to its
+   * channels as the standard's "speakers" do (Web Audio 1.1, 4.5). */
+  play(block, out, at) {
+    const [from, to] = [block.length, out.length];
+    const add = (c, side, gain = 1) => side.forEach((x, f) => (out[c][at + f] += gain * x));
+    if (from === 4 && to === 2) {
+      block.forEach((side, c) => add(c % 2, side, 0.5));
+    } else if (from === 1) {
+      for (const c of [0, 1]) add(c, block[0]);
+    } else if (from <= to) {
+      block.forEach((side, c) => add(c, side));
+    } else {
+      throw new Error(`no test mixes ${from} channels to ${to}`);
+    }
+  }
+}
+
 export class FakeAudioContext extends EventTarget {
   constructor({ sampleRate = 48000, renderQuantumSize = 128, cloneModules = true, devices = new FakeDevices(), chooses = true } = {}) {
     super();
@@ -95,7 +141,7 @@ export class FakeAudioContext extends EventTarget {
     this.renderQuantumSize = renderQuantumSize;
     this.cloneModules = cloneModules;
     this.state = 'running';
-    this.destination = { connected: [] };
+    this.destination = new FakeDestination(this);
     this.playbackStats = { underrunEvents: 0 };
     this.nodes = [];
     this.scope = undefined;
@@ -165,25 +211,24 @@ export class FakeAudioContext extends EventTarget {
    * that throws is dead, and its node gets `processorerror`. */
   render(quanta = 1) {
     const q = this.renderQuantumSize;
-    const out = [new Float32Array(q * quanta), new Float32Array(q * quanta)];
+    const out = Array.from({ length: this.destination.channelCount }, () => new Float32Array(q * quanta));
     for (let i = 0; i < quanta; i++) {
       this.scope.currentFrame = this.frame;
       this.scope.currentTime = this.frame / this.sampleRate;
       for (const node of this.nodes) {
         if (node.dead || node.done) continue;
-        const block = [new Float32Array(q), new Float32Array(q)];
+        const blocks = node.channels.map((count) => Array.from({ length: count }, () => new Float32Array(q)));
         try {
-          node.done = !node.processor.process(node.inputs ?? [], [block], {});
+          node.done = !node.processor.process(node.inputs ?? [], blocks, {});
         } catch (error) {
           node.dead = true;
           node.error = error;
           setImmediate(() => node.onprocessorerror?.(new Event('processorerror')));
           continue;
         }
-        if (!this.destination.connected.includes(node)) continue;
-        for (const side of [0, 1]) for (let f = 0; f < q; f++) out[side][i * q + f] += block[side][f];
+        for (const [from, output] of this.destination.cables) if (from === node) this.destination.play(blocks[output], out, i * q);
       }
-      this.lastBlock = [out[0].slice(i * q, (i + 1) * q), out[1].slice(i * q, (i + 1) * q)];
+      this.lastBlock = out.map((side) => side.slice(i * q, (i + 1) * q));
       this.frame += q;
     }
     return out;
@@ -202,6 +247,8 @@ export class FakeAudioWorkletNode {
     /** Its processor returned false: it never runs again. */
     this.done = false;
     this.onprocessorerror = null;
+    /** The channels of each of its outputs. */
+    this.channels = Array.from({ length: options.numberOfOutputs ?? 1 }, (_, n) => options.outputChannelCount?.[n] ?? 2);
     context.nodes.push(this);
     const Processor = context.scope.__processors.get(name);
     context.scope.__port = worklet;
@@ -213,14 +260,13 @@ export class FakeAudioWorkletNode {
     }
   }
 
-  connect(destination) {
-    destination.connected.push(this);
+  connect(destination, output = 0) {
+    destination.cables.push([this, output]);
   }
 
   disconnect() {
-    const list = this.context.destination.connected;
-    const at = list.indexOf(this);
-    if (at >= 0) list.splice(at, 1);
+    const { destination } = this.context;
+    destination.cables = destination.cables.filter(([node]) => node !== this);
   }
 }
 

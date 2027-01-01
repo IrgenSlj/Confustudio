@@ -19,6 +19,8 @@
 //                                         seconds call for no break
 //   {type: 'mode', mode}                  how much of the device to use: 0 auto,
 //                                         1 full, 2 light; ends a break
+//   {type: 'apart', apart}                the headphones have outputs of their
+//                                         own: the node's second output plays
 //   {type: 'recycle', buffer}             a status buffer back to the pool
 //   {type: 'capture', bars}               a take of the next bars, from a bar
 //                                         line on; 0 ends it early, and below 0
@@ -115,7 +117,8 @@ class ConfuProcessor extends AudioWorkletProcessor {
     // Frames since the last status, its phase kept so reports average
     // STATUS_PER_SECOND at any block size; the first block reports.
     this.sinceStatus = sampleRate / STATUS_PER_SECOND;
-    this.last = [0, 0];
+    this.apart = false;
+    this.last = [0, 0, 0, 0];
     this.fault = undefined;
     this.port.onmessage = (e) => this.receive(e.data);
     const hello = this.x.confu_hello(this.web);
@@ -183,6 +186,9 @@ class ConfuProcessor extends AudioWorkletProcessor {
       this.x.confu_settle(this.web);
     } else if (m.type === 'mode') {
       this.x.confu_mode(this.web, m.mode);
+    } else if (m.type === 'apart') {
+      this.apart = m.apart;
+      this.x.confu_apart(this.web, Number(m.apart));
     } else if (m.type === 'recycle' && m.buffer.byteLength === STATUS_LEN && this.pool.length < STATUS_BUFFERS) {
       this.pool.push(m.buffer);
     } else if (m.type === 'capture') {
@@ -344,8 +350,8 @@ class ConfuProcessor extends AudioWorkletProcessor {
   process(_inputs, outputs) {
     if (!this.web) return false;
     const start = now();
-    const out = outputs[0];
-    const frames = out[0]?.length ?? 0;
+    const out = outputs[Number(this.apart)];
+    const frames = outputs[0][0]?.length ?? 0;
     // An engine that trapped is in an unknown state: this quantum fades
     // out, and the next raises the fault, so the page rebuilds against
     // silence rather than a step.
@@ -384,7 +390,7 @@ class ConfuProcessor extends AudioWorkletProcessor {
       const to = out[c];
       if (from) for (let i = 0; i < n; i++) to[offset + i] = from[i];
     }
-    if (n) for (let c = 0; c < 2; c++) this.last[c] = out[c]?.[offset + n - 1] ?? 0;
+    if (n) for (let c = 0; c < this.last.length; c++) this.last[c] = out[c]?.[offset + n - 1] ?? 0;
     if (n < frames) this.fade(out, offset + n, offset + frames);
     this.sinceStatus += n;
     if (n) this.statusAt = currentFrame + offset + n;

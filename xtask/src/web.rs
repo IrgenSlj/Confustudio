@@ -120,6 +120,7 @@ const ENGINE_EXPORTS: &[&str] = &[
     "confu_midi",
     "confu_latency",
     "confu_mode",
+    "confu_apart",
     "confu_timed",
     "confu_callback",
     "confu_underrun",

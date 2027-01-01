@@ -201,7 +201,10 @@ taps, N inputs and MIDI out; the host maps ports to devices.
   the system's device, chosen in the system's settings. Not through a
   media element: that adds a buffer of unknown length, and the context's
   output clock, which A1 maps through, would describe a route that no
-  longer reaches the speakers. Input with echo cancellation, noise
+  longer reaches the speakers. The engine's node has two outputs, made
+  once: a stereo one, and one of four channels with the cue on 3–4, which
+  plays where the device has four. Four sent to two would mix the cue
+  into the room. The click goes where the headphones are. Input with echo cancellation, noise
   suppression and gain control off; the audio session switches to
   play-and-record while input is armed.
 - Route loss: a device that goes suspends the context and fires `error`;

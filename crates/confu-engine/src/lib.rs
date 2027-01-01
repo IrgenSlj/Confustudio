@@ -375,7 +375,7 @@ impl Engine {
             sample_rate: self.sample_rate,
             max_block: u32::try_from(self.max_block).unwrap_or(u32::MAX),
             memory_pages: hello::memory_pages(),
-            outputs: 2,
+            outputs: 4,
             inputs: 0,
         }
     }

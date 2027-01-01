@@ -24,8 +24,8 @@
 //!             pages of long takes: confu_want(web), confu_page(web, n)
 //! ```
 //!
-//! The hello names the output channels, in port order (the program pair
-//! first). The clock is whatever the worklet scope has, in seconds: the
+//! The hello names the output channels, in port order (the program pair,
+//! then the headphones'). The clock is whatever the worklet scope has, in seconds: the
 //! engine learns its step and times blocks in windows it resolves (B10,
 //! [`Timing`]).
 //!
@@ -91,7 +91,8 @@ pub struct Web {
     sample_rate: f32,
     /// One block per output channel the hello names.
     outputs: Vec<Vec<f32>>,
-    monitor: [Vec<f32>; 2],
+    /// The headphones have outputs of their own ([`confu_apart`]).
+    apart: bool,
     /// Frames the last [`confu_process`] rendered and no
     /// [`confu_timed`] has timed yet.
     untimed: usize,
@@ -143,7 +144,7 @@ pub extern "C" fn confu_create(sample_rate: f32, block: u32) -> *mut Web {
         line: STOPPED,
         sample_rate,
         outputs: vec![vec![0.0; block]; channels],
-        monitor: [vec![0.0; block], vec![0.0; block]],
+        apart: false,
         untimed: 0,
         timing: Timing::default(),
         overload: Overload::default(),
@@ -361,7 +362,8 @@ pub unsafe extern "C" fn confu_apply(web: *mut Web, len: u32) -> u32 {
 
 /// Renders `frames`, at most the block size, into the output buffers and
 /// returns how many it rendered. The program peak is measured before
-/// the headphones replace device output and the metronome click joins.
+/// the headphones replace device output, unless they have their own
+/// ([`confu_apart`]), and the metronome click joins what the player hears.
 ///
 /// # Safety
 /// `web` comes from [`confu_create`] and is live.
@@ -371,15 +373,15 @@ pub unsafe extern "C" fn confu_process(web: *mut Web, frames: u32) -> u32 {
     let Some(web) = (unsafe { web.as_mut() }) else {
         return 0;
     };
-    let [left, right, ..] = web.outputs.as_mut_slice() else {
+    let [left, right, phones_l, phones_r] = web.outputs.as_mut_slice() else {
         return 0;
     };
     let n = (frames as usize).min(left.len());
     let (left, right) = (&mut left[..n], &mut right[..n]);
-    let [phones_l, phones_r] = &mut web.monitor;
+    let (phones_l, phones_r) = (&mut phones_l[..n], &mut phones_r[..n]);
     let monitoring = web
         .engine
-        .process_with_cue([left, right], [&mut phones_l[..n], &mut phones_r[..n]]);
+        .process_with_cue([left, right], [phones_l, phones_r]);
     for (peak, side) in web.peak.iter_mut().zip([&*left, &*right]) {
         *peak = side.iter().fold(*peak, |m, x| m.max(x.abs()));
     }
@@ -394,13 +396,21 @@ pub unsafe extern "C" fn confu_process(web: *mut Web, frames: u32) -> u32 {
         (Some((line, _)), late) => (line + late) as i32,
         (None, _) => NO_LINE,
     };
-    if monitoring {
-        left.copy_from_slice(&phones_l[..n]);
-        right.copy_from_slice(&phones_r[..n]);
-    }
-    // The click plays beside the music: heard, never metered.
+    let heard = if !monitoring {
+        phones_l.fill(0.0);
+        phones_r.fill(0.0);
+        [left, right]
+    } else if web.apart {
+        [phones_l, phones_r]
+    } else {
+        left.copy_from_slice(phones_l);
+        right.copy_from_slice(phones_r);
+        [left, right]
+    };
+    // The click plays beside the music, in the headphones if they are in
+    // use: heard, never metered.
     let click = web.engine.click_buffer();
-    for side in [left, right] {
+    for side in heard {
         for (x, c) in side.iter_mut().zip(click) {
             *x += c;
         }
@@ -448,6 +458,19 @@ pub unsafe extern "C" fn confu_output(web: *mut Web, channel: u32) -> *const f32
 pub unsafe extern "C" fn confu_latency(web: *const Web) -> u32 {
     // SAFETY: the caller passes a live engine, used by one thread.
     unsafe { web.as_ref() }.map_or(0, |web| web.engine.latency() as u32)
+}
+
+/// Whether the headphones have outputs of their own, channels 2 and 3 of
+/// [`confu_output`]; if not, they are heard in place of the program.
+///
+/// # Safety
+/// `web` comes from [`confu_create`] and is live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn confu_apart(web: *mut Web, apart: u32) {
+    // SAFETY: the caller passes a live engine, used by one thread.
+    if let Some(web) = unsafe { web.as_mut() } {
+        web.apart = apart != 0;
+    }
 }
 
 /// How the player lets the engine use the device (B10): 0 auto, 1 full, 2

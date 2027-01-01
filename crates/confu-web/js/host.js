@@ -308,7 +308,7 @@ export class Audio {
     this.offset = undefined;
     node.port.onmessage = (e) => this.receive(node, e.data);
     node.onprocessorerror = () => node === this.node && this.recover(WORDS.AUDIO_FAILED);
-    node.connect(this.context.destination);
+    this.output.connect(node);
     this.node = node;
     this.setMode(this.mode);
     this.watchStatus();
@@ -324,8 +324,8 @@ export class Audio {
   makeNode(processorOptions) {
     return new AudioWorkletNode(this.context, 'confu', {
       numberOfInputs: 0,
-      numberOfOutputs: 1,
-      outputChannelCount: [2],
+      numberOfOutputs: 2,
+      outputChannelCount: [2, 4],
       processorOptions,
     });
   }

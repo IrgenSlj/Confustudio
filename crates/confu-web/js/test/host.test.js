@@ -130,7 +130,7 @@ test('pattern.F5: the engine answers with its protocol, rate, block and channels
   const { protocol, sampleRate, maxBlock, outputs, inputs, flags } = audio.hello;
   assert.deepEqual(
     { protocol, sampleRate, maxBlock, outputs, inputs },
-    { protocol: PROTOCOL, sampleRate: 48000, maxBlock: 256, outputs: 2, inputs: 0 },
+    { protocol: PROTOCOL, sampleRate: 48000, maxBlock: 256, outputs: 4, inputs: 0 },
   );
   assert.equal(flags & 1, 1, 'built with SIMD128');
 });

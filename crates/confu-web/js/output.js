@@ -6,6 +6,9 @@
 // audio to the system's device, says so, and moves it back when the
 // chosen one returns. Where that event is missing, the host's watchdog
 // sees the context's clock stand still and calls `stalled`.
+//
+// A device with four outputs or more plays the song on 1-2 and the headphones
+// on 3-4; on any other the headphones are heard in place of the song.
 
 /** A context's output device, by sink ID: '' is the system's device. */
 export class Output {
@@ -16,6 +19,9 @@ export class Output {
     this.wanted = '';
     /** A device error took the audio, and no device has taken it back. */
     this.taken = false;
+    /** The engine's node, and whether the headphones have their own pair. */
+    this.node = undefined;
+    this.apart = undefined;
     this.pending = 0;
     this.queue = Promise.resolve();
     /** `onchange(output)`: the audio moved to another device. */
@@ -42,6 +48,29 @@ export class Output {
   /** A move is under way: the suspends it makes are not interruptions. */
   get busy() {
     return this.pending > 0;
+  }
+
+  /** Plays the engine's `node`: its first output is for a device with two
+   * channels, its second has the headphones' pair after the song's. */
+  connect(node) {
+    this.node = node;
+    this.apart = undefined;
+    this.wire();
+  }
+
+  /** Gives the headphones a pair of their own where the device has one.
+   * Four channels sent to two would play the headphones in the room. */
+  wire() {
+    const { node, context } = this;
+    const { destination } = context;
+    const most = destination.maxChannelCount || 2;
+    const apart = most >= 4;
+    if (!node || apart === this.apart) return;
+    this.apart = apart;
+    node.disconnect();
+    destination.channelCount = apart ? 4 : Math.min(2, most);
+    node.port.postMessage({ type: 'apart', apart });
+    node.connect(destination, Number(apart));
   }
 
   /** The output devices to choose from besides the system's (''). Their
@@ -100,6 +129,7 @@ export class Output {
       await this.sink('');
       await context.resume().catch(() => {});
     }
+    this.wire();
     if (this.using !== before) this.onchange?.(this);
   }
 
