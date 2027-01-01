@@ -10,14 +10,14 @@ Fingers and navigation are in [Touch](TOUCH.md).
 ## Decisions
 
 - **One Rust interface on every platform.** egui provides input, text and
-  drawing; our own instrument widgets live in `confu-surface`;
+  drawing; our own instrument widgets live in `confu-widgets`;
   accessibility comes from AccessKit on native and from a generated
   semantic DOM layer on the web. The interface and the song run in one
   Rust module, so views read the document directly instead of a JSON
   snapshot per revision.
 - **All in Rust.** The interface is egui drawn with today's art, fonts
   and layout. The browser keeps only its unavoidable glue: page loader,
-  worklet shim, service worker. Svelte stays in the legacy app. The
+  worklet shim. Svelte stays in the legacy app. The
   rewrite's order is in the [ledger](../rewrite/ledger.json).
 - **One core, two kinds of host.** Features live in Rust. The browser is
   the instant, no-install path and keeps GB-1 fully featured. The native
@@ -68,8 +68,8 @@ cold load; migration risk; one codebase long term.
   to download, about 45 fewer crates, and the interface runs headless in
   tests, natively and in node, so scenario scripts need no browser. A
   text field becomes a real input over the canvas while focused.
-  Content-hashed WASM behind a service worker makes the extra download a
-  first-visit cost.
+  Content-hashed WASM makes the extra download a first-visit cost; a
+  service worker, for work offline, is planned.
 - **iOS.** An Xcode app links a Rust `staticlib`; a Metal-backed view runs
   egui with `egui-wgpu`; the host forwards touches with IDs, safe area,
   lifecycle and text input, opens the audio session and calls
@@ -106,13 +106,14 @@ Dependencies point down only. Names in *italics* are new.
 | Layer | Crate | Owns | Shared by |
 | --- | --- | --- | --- |
 | 0 Primitives | `confu-dsp`, `confu-json`, `confu-rt`, `confu-assets` | no_std filters, smoothing, oversampling, saturation, metering math, strict JSON, real-time transfer primitives, canonical PCM by digest | all |
-| 1 Contract | `confu-sdk` | `Module` trait, descriptors, units, ranges, latency, prepare/reset | all |
+| 1 Contract | `confu-sdk`, `confu-graph` | `Module` trait, descriptors, units, ranges, latency, prepare/reset; the graph as data | all |
 | 2 Modules | `confu-modules` in feature families | `fx`, `strip` (channel, group, master), `voices` (synths, drums, piano, strings, sampler), `seq` | each product takes its families |
 | 2 Media | *`confu-media`* | decode, canonical PCM, resampling, seekable stream source with a bounded decoded window and seek generations, waveform, beat and key analysis, key-locked time-stretch | sampler, deck, radio |
 | 3 Engine | `confu-engine` | graph, slots, anchored clock, transport, telemetry, host ports (inputs, program, cue, record, MIDI out) | all |
 | 4 Session core | *`confu-session`* | revision, history with exact inverses, gestures, migrations, assets by digest, the [`.confu` container](#files-confu-and-interchange) | all |
-| 4 Session schemas | `confu-song`, *mixer session*, *deck library*, *radio rundown* | each product's saved shape and commands, each compiling to an `EnginePatch` | one product each |
+| 4 Session schemas | `confu-song`, `confu-legacy` (every old format, and the `.confu` file), *mixer session*, *deck library*, *radio rundown* | each product's saved shape and commands, each compiling to an `EnginePatch` | one product each |
 | 5 Control | *`confu-control`* | command registry, envelope, validation, jobs, permissions ([protocol](CONTROL-PROTOCOL.md)) | touch, keys, MIDI, CLI, agents, tests |
+| 5 Render | `confu-render` | offline rendering, measurement and the module quality suite | CLI, tests |
 | 5 Surface | *`confu-surface`* | pointer ownership by touch ID, gesture state machines, navigation zones, value mappings, layout geometry, focus, selection, semantic tree, design tokens ([Touch](TOUCH.md)) | every skin |
 | 6 Hosts | `confu-web` + bridge; *`confu-host-native`*; `confu-cli`; *`confu-plugin`* | browser APIs and worklet; native audio and devices; headless render, serve, MCP; modules inside other DAWs | per platform |
 | 7 Skins | *`confu-widgets`*, *`confu-app`* (egui) | pixels, art, text | — |
@@ -132,7 +133,7 @@ dispatch until profiling says otherwise.
 - Panels, analysis and decoder workers load on first use and warm on
   intent (drawer open, deck load). The audible path is ready before the
   first pad or cue press.
-- Content-hashed WASM and assets behind an offline service worker. Media
+- Content-hashed WASM and assets; an offline service worker is planned. Media
   keyed by SHA-256; analysis by source digest plus analyzer version. Under
   memory pressure evict hidden art and unpinned analysis, then prefetch;
   never audible PCM.
@@ -163,7 +164,8 @@ decks or a radio schedule.
   smoothing, meters, limiter, pedals, art) and adds an isolator EQ, fader
   and crossfader laws and a cue bus ([MX-1](MX-1.md)).
   GB-1's mixer today has 16 channels, eight post-fader sends and four
-  groups, and the web node has no inputs and one stereo output.
+  groups, and the web node has one stereo input and two outputs, of two
+  channels and of four.
 - The deck crossfader and GB-1's scene morph share one gesture and issue
   different commands: one mixes two buses on a gain curve, the other
   interpolates saved parameters.
@@ -189,8 +191,7 @@ decks or a radio schedule.
 - **Ports.** `confu-engine` has named host ports; a device setup maps them
   to device channels ([Audio and MIDI I/O](#audio-and-midi-io)).
 - **Browser.** The host picks the output device, raises the destination's
-  channel count to the device maximum and maps ports with a channel
-  merger. Inputs open with echo cancellation, noise suppression and gain
+  channel count to four where the device has them, for the headphones. Inputs open with echo cancellation, noise suppression and gain
   control off.
 - **Native.** `cpal` on desktop, on Windows through the system's shared
   and exclusive modes only; the platform audio session on phones. A second device with its own

@@ -61,7 +61,7 @@ sound colour effects, or GB-1's pedals on SEND / RETURN.
 
 ## Planned
 
-- PL-1's key lock and the wave to touch, and playing SHARE's takes on it.
+- PL-1's key lock: the tempo moves, the key stays.
 
 [Products](./docs/PRODUCTS.md) and the
 [engineering review](./docs/ENGINEERING-REVIEW.md) say what comes when.

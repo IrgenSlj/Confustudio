@@ -66,7 +66,8 @@ follows; this page holds only what is its own.
   engine can still meet. The target cue position is independent of when
   that jump runs.
 - **Time / pitch.** One stage takes two ratios. While pitch equals speed,
-  the read already did the work and the stage is skipped. Key lock (pitch
+  the read already did the work and the stage is skipped. Planned with
+  `pl1.key-lock`: key lock (pitch
   1) and the joystick (bend on x, vibrato on y) set pitch apart from speed:
   then the read runs at the pitch ratio and a time-stretch makes up the
   speed. Scratching, or a speed outside 0.1–1.9, hands back to the plain

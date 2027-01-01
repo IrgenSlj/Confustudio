@@ -246,7 +246,7 @@ chunk-lending pool (recording), a deferred-drop queue. Our own small
 implementations, one source for every target, `no_std`, 128-byte padding,
 model-checked with loom in every check; copyleft code is never copied.
 - Browser: `postMessage` by default. When the page is cross-origin isolated
-  (headers from our own service worker, `require-corp`), rings live in a
+  (planned, by headers from our own service worker, `require-corp`), rings live in a
   standalone shared buffer and the worklet copies each block's bytes into the
   engine's memory, keeping the engine import-free.
 

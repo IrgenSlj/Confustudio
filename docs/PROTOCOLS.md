@@ -68,12 +68,10 @@ and OSC 1.0 come after parity with the native host.
 **H5 Browser platform.** Each API is feature-detected and degrades as the
 [I/O table](PLATFORM.md#studio-io) says.
 - M4: AudioWorklet (render-size hint and playback stats where present);
-  output device choice with the media-element fallback, our service worker
-  for cross-origin isolation, wake lock, media session and MIDI in.
+  output device choice, wake lock, media session and MIDI in.
 - M5: Pointer Events 3; the WAI-ARIA 1.2 DOM mirror (D6) is our own, as
   the accessibility-tree library has no web adapter.
-- M7 records takes. M8 keeps songs in IndexedDB (C10) and their media in
-  origin-private storage, with `persist()`, and uses Web Locks and `BroadcastChannel` for one journal writer.
+- M7 records takes. M8 keeps songs and their media in IndexedDB (C10), with `persist()`, and uses Web Locks and `BroadcastChannel` for one journal writer.
 - M10 keeps takes there too and adds browser input with echo cancellation, noise suppression and
   gain control off.
 

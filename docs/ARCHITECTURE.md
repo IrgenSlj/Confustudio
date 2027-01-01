@@ -7,7 +7,7 @@ platform decisions; [control protocol](CONTROL-PROTOCOL.md) and
 [touch](TOUCH.md) hold their own specs.
 
 Everything is Rust except the browser's unavoidable glue: the page
-loader, the AudioWorklet processor shim and the service worker. The
+loader and the AudioWorklet processor shim. The
 interface is egui, drawn with the existing art, fonts and layout.
 
 [Audio architecture](AUDIO-ARCHITECTURE.md) covers time, events, the
@@ -396,17 +396,13 @@ drawn from the design hand-off by the board painter in
   Europe's come the same way, from `fonts/`, checked against the length and
   sum the build knows.
 - The set's bar above the device (`product::bar`) is a row of paper
-  tapes, one a kind, that stands on the device's top edge at every zoom:
-  it chooses what the bench shows (view state, never song data), adds
-  decks and takes them away after asking. It is never wider than a
-  console: past that it is cropped at both sides, fading where it goes on,
-  and slides. Each tape is as wide as the longest name it can have, so
-  showing another console moves none. In the decks view every device has
-  its own tape and **+** over its middle. The device and its tabs rest
-  centred with 8 pixels of bench around them.
+  tapes, one a kind ([how it behaves](PRODUCTS.md#the-studio)). It is never
+  wider than a console: past that it is cropped at both sides, fading
+  where it goes on, and slides. Each tape is as wide as the longest name
+  it can have, so showing another console moves none. The device and its
+  tabs rest centred with 8 pixels of bench around them.
 - The set's order (`product::Set::row`) is one order for tapes and
-  devices. It is view state too: moving a device never moves its mixer
-  channel, which goes with its id.
+  devices, and view state: a mixer channel goes with its device's id.
 - The bench draws one gear, on the device nearest the middle, and one
   speaker talks, the one of the device in hand (`Bench::fronts`). The
   modules, the rack, the set clock and the loop from GB-1's takes to PL-1
@@ -460,7 +456,7 @@ section, and no code spans.
 signature and view join with the parts that need them.
 - A stored first entry `mimetype` names the format, so readers can sniff it.
 - `manifest.json`:
-  - kind (song, track, preset or kit), `formatVersion`, `minReader`;
+  - kind (song or track; preset and kit later), `formatVersion`, `minReader`;
   - app and engine version, sample rate, tempo, key, length, title;
   - credits, SPDX licence, packages by digest, optional signature.
 - `song.json` in canonical JSON.
@@ -615,11 +611,9 @@ its budget (a histogram that sets B10's timer errors apart), xruns and
 dropped frames. Counts only rise; a debug panel and telemetry show the
 change between reads.
 
-**G4 One command.** `cargo xtask check` is the gate CI runs; until the
-product ships, clippy, the mutants record and loom only advise, and the
-nightly `--strict` run makes them fail. CI runs the gate's parts and the
-web tests side by side; a push's CI stays under ten minutes. The gate's one
-run also proves the ledger: each test a passing row names must have run, or
+**G4 One command.** `cargo xtask check` is the gate CI runs
+([what it holds](../CONTRIBUTING.md#checks)); a push's CI stays under ten
+minutes. The gate's one run also proves the ledger: each test a passing row names must have run, or
 the gate fails. Beside it, `cargo deny` and `ledger verify` run what the gate
 does not: the browser journeys and the oracle, and at night the rows built in
 release. A push reruns only the rows whose line changed or

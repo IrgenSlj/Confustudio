@@ -11,8 +11,7 @@ how to use it. **Full** adds every control, the circuits inside, tips and a
 few fun facts, and its deepest parts sit at the bottom. If you get lost, go
 to [I want to](#i-want-to).
 
-**Not in the preview yet:** WAV formats other than 24-bit, knob caps of your
-own, and this manual inside Settings. The text describes them as they will be.
+**Not in the preview yet:** WAV formats other than 24-bit, and this manual inside Settings. The text describes them as they will be.
 
 Continue with [the instruments](MANUAL-INSTRUMENTS.md#the-instruments), then
 [pedals, mixing, saving, settings and reference](MANUAL-REFERENCE.md#the-pedals).
@@ -439,7 +438,7 @@ notes are the root, the fifth and the octave, which fit anything.
 
 ### Patterns, length and swing
 
-Every track has 16 patterns. Switch patterns with [ and ]; a new pattern
+A song has up to 64 patterns, in the banks A to D. Switch patterns with [ and ]; a new pattern
 starts when the current one finishes its loop, so switching is always in
 time. **Swing** delays every second step: a little makes a groove, a lot
 makes a shuffle.
@@ -734,7 +733,7 @@ trim that end, and press again when it fits. With two players,
 **MASTER** on one makes the other's SYNC follow it instead of the song. The
 screen names the key a track sounds in, such as **Am 8A**, and lights it when it
 fits the other deck's: two such tracks mix without sour notes. PL-1 takes one of
-up to 4 minutes, 1 on a phone. The metronome is never
+up to 20 minutes. The metronome is never
 recorded.
 
 To play an instrument or a voice into the set, tap the number at the top of a

@@ -318,7 +318,7 @@ capture and exact whole-bar extraction for Share → pad.
 ## 6. Quality bar and tests
 
 - **Exactness:** ratio-1 playback is bit-exact. Native and WASM render a
-  sample song bit-identically (`check-wasm.mjs` gets a song with a sample).
+  sample song bit-identically.
   Captured audio replays bit-exact.
 - **Golden metrics** (lower is better):
   - Interpolation aliasing in the audible band for a 1–20 kHz sweep at ratios
@@ -393,4 +393,4 @@ capture and exact whole-bar extraction for Share → pad.
   the document and ignored by compile, so switching back restores them.
 - **Empty** is the default for a new track. The screen offers the three
   sources as large buttons.
-- The sampler source is available in S1. Empty and MIDI output remain planned.
+- The sampler source is built. Empty and MIDI output remain planned.

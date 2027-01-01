@@ -27,11 +27,10 @@ products on the bench together: up to four decks (PL-1s, GB-1s, or both)
    redraws them, so a change there reaches every product. The speaker's
    grille fills the head beside the wordmark: a narrower product gets
    fewer holes, never a different speaker, and a head with room for fewer
-   than eight letters has none. Its messages come from one
-   queue for the set: each is addressed to a console or to all, ranked
-   by when it matters, and says what neither the screen nor the console
-   already shows (no bare note names or tempos). A connected agent can
-   put its own line on a chosen console.
+   than eight letters has none. Planned (`studio.messages`): one queue of
+   messages for the set, each to one console or to all, ranked by when it
+   matters, never saying what a screen already shows; and an agent's own
+   line on a chosen console.
 2. **Its own controls.** A board and a control sheet from the design
    hand-off (`assets/boards/<code>.json` and `<code>-controls.json`),
    painted by the board painter and worked by `confu-app`'s `faces`
@@ -56,8 +55,7 @@ products on the bench together: up to four decks (PL-1s, GB-1s, or both)
 5. **One wiring path.** A control is a module parameter, set through the
    session's commands as GB-1's are, so it undoes, answers over MCP and is
    tested the same way. Only live gestures stay outside the session.
-   PL-1 and MX-1 keep their controls as view state until their cores land.
-6. **Its own saved shape.** Each product owns its session format: the
+ 6. **Its own saved shape.** Each product owns its session format: the
    song for GB-1, the deck library for PL-1, the settings for MX-1.
 7. **Its rows.** In the shared milestones. A row only one product has is
    in the area named by its code (`pl1`, `mx1`); a row across products is
@@ -195,8 +193,7 @@ Make it on GB-1, play it on PL-1, mix it on MX-1, all in the box.
 
 - **SHARE** (GB-1's capture key) records the next bars of what you hear
   into a 24-bit WAV, at most two hours, so a take at 96 kHz stereo still
-  fits a plain WAV (4 GiB), which every program opens. Until the library
-  below holds takes, one has at most 64 bars. The take then goes where you
+  fits a plain WAV (4 GiB), which every program opens. Today one has at most 64 bars. The take then goes where you
   send it: PL-1, a download, a pad, or another app through the system's
   share sheet.
 - **The take carries its tempo.** A cue marker on every bar (the
@@ -218,10 +215,9 @@ Make it on GB-1, play it on PL-1, mix it on MX-1, all in the box.
   loops of the last 256 recordings, by digest, so that a take brings its cues
   to any deck; each player's take and controls; and the mixer. After a reload
   every deck waits at its cue, paused. The microphone stays closed.
-- **Take loading.** Today the host transfers chunks and binds the complete
-  recording. With `pl1.media` the player will convert pages to float on
-  demand, pin the playhead, loops and armed cues, and wait for a cold seek
-  without interrupting the other deck.
+- **Take loading.** The player converts pages to float on demand, pins
+  the playhead, loops and armed cues, and waits for a cold seek without
+  interrupting the other deck.
 - **Exports.** The song and its stems, from SONG and PROJECT, offer the
   same choices as SHARE.
 - **Later sources.** Outside WAV and AIFF need analysis. Compressed
@@ -235,7 +231,7 @@ Make it on GB-1, play it on PL-1, mix it on MX-1, all in the box.
 | Where | What |
 | --- | --- |
 | `assets/tokens.css`, `assets/boards/` | The chassis' colours and textures; each product's board and control sheet |
-| `confu-dsp` | Gain laws, isolator, filter knob, time-stretch, shared by every product |
+| `confu-dsp` | Gain laws, isolator, filter knob, shared by every product |
 | `confu-modules` `dj` family | `confu.deck` (`deck/`: playhead, jog, slip), `confu.clubmixer` (`clubmixer/`: channel, colour, talk, phones), `Rack` |
 | `confu-modules` `fx` family | The pedals, TRANS, FLANGER and PHASER among them, in GB-1's board and MX-1's rack alike |
 | `confu-media` | Decode into pages, beat grid, tempo, key, waveform bands; in workers, cached by source digest |
