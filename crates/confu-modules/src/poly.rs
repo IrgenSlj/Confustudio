@@ -39,7 +39,7 @@ use crate::bends::{self, Bends};
 use confu_dsp::{
     chorus::{Chorus, Mode as ChorusMode},
     env::Adsr,
-    filter::{OtaLadder, Svf, SvfMode},
+    filter::{OtaFour, OtaLadder, Svf, SvfMode},
     math,
     noise::{Rng, WhiteNoise},
     osc::{self, Oscillator, Waveform},
@@ -443,7 +443,6 @@ struct Voice {
     sub: Oscillator,
     /// Doubles the rate of what the filter hears, when the poly runs so.
     up: Halfband,
-    filter: OtaLadder,
     env: Adsr,
     gate: Adsr,
     /// The note's pitch and where it sounds now (gliding), in octaves.
@@ -468,7 +467,6 @@ impl Voice {
             pulse,
             sub,
             up: Halfband::new(),
-            filter: OtaLadder::default(),
             env: Adsr::default(),
             gate: Adsr::default(),
             pitch: 0.0,
@@ -591,6 +589,8 @@ pub struct Poly {
     sample_rate: f32,
     control: u32,
     voices: [Voice; VOICES],
+    /// The voices' filters, four at a time: voice `i` has lane `i % 4`.
+    filters: [OtaFour; VOICES / 4],
     alloc: Voices<VOICES>,
     /// Notes reaching the unison and mono modes, last on top.
     stack: Keys,

@@ -14,6 +14,7 @@ impl Poly {
             sample_rate: 48_000.0,
             control: 0,
             voices: [Voice::new(); VOICES],
+            filters: [OtaFour::default(); VOICES / 4],
             alloc,
             stack: Keys::EMPTY,
             bends: Bends::NONE,
@@ -86,7 +87,7 @@ impl Poly {
             v.pulse.reset(phase);
             v.sub.reset(0.5 * phase);
             v.up.reset();
-            v.filter.reset();
+            self.filters[i / 4].reset(i % 4);
             v.bent = None;
             v.sounding = if self.params[GLIDE] > 0.0 {
                 self.last_pitch.unwrap_or(pitch)
@@ -396,9 +397,13 @@ impl Poly {
             }
             let (update, noise) = self.run_on(transport, frame);
             let makeup = 1.0 + 0.5 * resonance * OtaLadder::MAX_FEEDBACK;
-            let mut sum = 0.0;
             let mut pair = (0.0, 0.0);
             let mut sounding = false;
+            // What each voice sends its filter, twice when doubled, and its
+            // gain: the filters run four at a time.
+            let mut heard = [[[0.0; 4]; 2]; VOICES / 4];
+            let mut gains = [[0.0; 4]; VOICES / 4];
+            let mut on = [[false; 4]; VOICES / 4];
             for i in 0..VOICES {
                 if !self.voices[i].active(gate_mode) && !self.alloc.stealing(i) {
                     continue;
@@ -449,7 +454,7 @@ impl Poly {
                         - p[VEL_CUTOFF] * VEL_CUTOFF_OCTAVES * soft
                         + bend * p[BEND_FILTER] * BEND_FILTER_OCTAVES;
                     v.cutoff_hz = (cutoff * SPREAD[i] * math::exp2(swept)).clamp(20.0, 0.45 * fast);
-                    v.filter.set(v.cutoff_hz, resonance, fast);
+                    self.filters[i / 4].set(i % 4, v.cutoff_hz, resonance, fast);
                 }
                 let saw = v.saw.tick();
                 let pulse = v.pulse.tick();
@@ -461,18 +466,39 @@ impl Poly {
                 if pulse_on {
                     x += pulse;
                 }
-                let gain = amp * amp_level * (1.0 - p[VEL_AMP] * (1.0 - v.velocity)) * fade;
+                let (four, lane) = (i / 4, i % 4);
+                on[four][lane] = true;
+                gains[four][lane] =
+                    amp * amp_level * (1.0 - p[VEL_AMP] * (1.0 - v.velocity)) * fade;
                 if doubled {
                     let (a, b) = v.up.up(MIX * x);
-                    pair.0 += v.filter.tick(a) * makeup * gain;
-                    pair.1 += v.filter.tick(b) * makeup * gain;
+                    (heard[four][0][lane], heard[four][1][lane]) = (a, b);
                 } else {
-                    sum += v.filter.tick(MIX * x) * makeup * gain;
+                    heard[four][0][lane] = MIX * x;
                 }
             }
-            if doubled {
-                sum = self.down.down(pair.0, pair.1);
+            for (four, filters) in self.filters.iter_mut().enumerate() {
+                let on = &on[four];
+                if !on.contains(&true) {
+                    continue;
+                }
+                let first = filters.tick(&heard[four][0], on);
+                let second = if doubled {
+                    filters.tick(&heard[four][1], on)
+                } else {
+                    [0.0; 4]
+                };
+                for lane in (0..4).filter(|&lane| on[lane]) {
+                    let gain = gains[four][lane];
+                    pair.0 += first[lane] * makeup * gain;
+                    pair.1 += second[lane] * makeup * gain;
+                }
             }
+            let mut sum = if doubled {
+                self.down.down(pair.0, pair.1)
+            } else {
+                pair.0
+            };
             if unison {
                 sum *= UNISON_GAIN;
             }

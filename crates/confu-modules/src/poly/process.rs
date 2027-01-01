@@ -27,6 +27,7 @@ impl Module for Poly {
             s.reset(params[i]);
         }
         self.voices = [Voice::new(); VOICES];
+        self.filters = [OtaFour::default(); VOICES / 4];
         self.alloc.reset();
         self.stack = Keys::EMPTY;
         self.bends = Bends::NONE;

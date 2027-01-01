@@ -465,28 +465,109 @@ impl Circuit for Ota {
 
     #[inline]
     fn tick(s: &mut [f32; 4], g: f32, k: f32, x: f32) -> f32 {
+        let mut one = s.map(|s| [s]);
+        let [y] = Self::lanes(&mut one, &[g], &[k], &[x]);
+        *s = one.map(|[s]| s);
+        y
+    }
+}
+
+impl Ota {
+    /// One sample through each of `L` filters, all in step: `s[stage][lane]`.
+    /// Every operation runs over the lanes, which LLVM maps onto SIMD, and
+    /// no lane hears another.
+    #[inline]
+    fn lanes<const L: usize>(
+        s: &mut [[f32; L]; 4],
+        g: &[f32; L],
+        k: &[f32; L],
+        x: &[f32; L],
+    ) -> [f32; L] {
         // Secant gains: the feedback's at the last state, each stage's at
-        // its estimated difference. The four stages side by side.
-        let k = k * math::tanh_gain(s[3] / Self::FEEDBACK_LEVEL);
-        let from = [x - k * s[3], s[0], s[1], s[2]];
-        let mut a = [0.0f32; 4];
-        let mut b = [0.0f32; 4];
-        for i in 0..4 {
-            let (n, d) = math::tanh_ratio((from[i] - s[i]) * (1.0 / Self::HEADROOM));
-            let part = 1.0 / (d + g * n);
-            a[i] = g * n * part;
-            b[i] = s[i] * d * part;
+        // its estimated difference.
+        let mut feedback = [0.0f32; L];
+        let mut from = [0.0f32; L];
+        for l in 0..L {
+            feedback[l] = k[l] * math::tanh_gain(s[3][l] / Self::FEEDBACK_LEVEL);
+            from[l] = x[l] - feedback[l] * s[3][l];
         }
-        let big_a = a[0] * a[1] * a[2] * a[3];
-        let big_b = ((b[0] * a[1] + b[1]) * a[2] + b[2]) * a[3] + b[3];
-        let y4 = (big_a * x + big_b) / (1.0 + k * big_a);
-        let mut input = x - k * y4;
+        let mut a = [[0.0f32; L]; 4];
+        let mut b = [[0.0f32; L]; 4];
         for i in 0..4 {
-            let y = a[i] * input + b[i];
-            s[i] = flush(2.0 * y - s[i]);
-            input = y;
+            for l in 0..L {
+                let (n, d) = math::tanh_ratio((from[l] - s[i][l]) * (1.0 / Self::HEADROOM));
+                let part = 1.0 / (d + g[l] * n);
+                a[i][l] = g[l] * n * part;
+                b[i][l] = s[i][l] * d * part;
+            }
+            from = s[i];
+        }
+        let mut input = [0.0f32; L];
+        for l in 0..L {
+            let big_a = a[0][l] * a[1][l] * a[2][l] * a[3][l];
+            let big_b = ((b[0][l] * a[1][l] + b[1][l]) * a[2][l] + b[2][l]) * a[3][l] + b[3][l];
+            let y4 = (big_a * x[l] + big_b) / (1.0 + feedback[l] * big_a);
+            input[l] = x[l] - feedback[l] * y4;
+        }
+        for i in 0..4 {
+            for l in 0..L {
+                let y = a[i][l] * input[l] + b[i][l];
+                s[i][l] = flush(2.0 * y - s[i][l]);
+                input[l] = y;
+            }
         }
         input
+    }
+}
+
+/// Four [`OtaLadder`]s side by side, for the voices of a chord: each sounds
+/// as it would alone, to the last bit, and the four cost about what one does.
+#[derive(Clone, Copy, Debug)]
+pub struct OtaFour {
+    s: [[f32; 4]; 4],
+    g: [f32; 4],
+    k: [f32; 4],
+}
+
+impl Default for OtaFour {
+    fn default() -> Self {
+        let one = OtaLadder::default();
+        Self {
+            s: [[0.0; 4]; 4],
+            g: [one.g; 4],
+            k: [one.k; 4],
+        }
+    }
+}
+
+impl OtaFour {
+    /// Sets one filter as [`OtaLadder::set`] does.
+    #[inline]
+    pub fn set(&mut self, lane: usize, cutoff_hz: f32, resonance: f32, sample_rate: f32) {
+        let mut one = OtaLadder::default();
+        one.set(cutoff_hz, resonance, sample_rate);
+        (self.g[lane], self.k[lane]) = (one.g, one.k);
+    }
+
+    /// Clears one filter's state.
+    pub fn reset(&mut self, lane: usize) {
+        for stage in &mut self.s {
+            stage[lane] = 0.0;
+        }
+    }
+
+    /// One sample through each filter that is `on`; the others stand still
+    /// and their output means nothing.
+    #[inline]
+    pub fn tick(&mut self, x: &[f32; 4], on: &[bool; 4]) -> [f32; 4] {
+        let was = self.s;
+        let y = Ota::lanes(&mut self.s, &self.g, &self.k, x);
+        for (stage, was) in self.s.iter_mut().zip(&was) {
+            for l in 0..4 {
+                stage[l] = if on[l] { stage[l] } else { was[l] };
+            }
+        }
+        y
     }
 }
 
@@ -827,6 +908,39 @@ mod tests {
                 (ota - ladder).abs() < 3.0,
                 "{amp}: ota {ota} dB, ladder {ladder} dB"
             );
+        }
+    }
+
+    #[test]
+    fn four_side_by_side_sound_as_each_alone() {
+        let mut four = OtaFour::default();
+        let mut alone = [OtaLadder::default(); 4];
+        let mut noise = WhiteNoise::new(7);
+        let mut on = [true; 4];
+        for n in 0..40_000usize {
+            if n % 32 == 0 {
+                for l in 0..4 {
+                    let cutoff = 60.0 * (1 + (n / 32 * (l + 3)) % 200) as f32;
+                    let resonance = ((n / 320 + l) % 11) as f32 / 10.0;
+                    four.set(l, cutoff, resonance, SR);
+                    alone[l].set(cutoff, resonance, SR);
+                }
+            }
+            if n % 777 == 0 {
+                let l = n / 777 % 4;
+                on[l] = !on[l];
+                if on[l] && n % 2 == 0 {
+                    four.reset(l);
+                    alone[l].reset();
+                }
+            }
+            // Loud, then silence, so that the states settle to zero too.
+            let level = if n % 9_000 < 6_000 { 3.0 } else { 0.0 };
+            let x: [f32; 4] = core::array::from_fn(|_| level * noise.tick());
+            let y = four.tick(&x, &on);
+            for l in (0..4).filter(|&l| on[l]) {
+                assert_eq!(y[l].to_bits(), alone[l].tick(x[l]).to_bits(), "{l} at {n}");
+            }
         }
     }
 }
