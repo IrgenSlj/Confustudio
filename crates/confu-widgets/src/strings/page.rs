@@ -168,6 +168,10 @@ pub const PAGE: &[(&str, &str)] = &[
         "{} is open. Undo brings back the song before it.",
     ),
     (
+        "AGENT_CHANGED",
+        "The agent changed the song. Undo takes it back.",
+    ),
+    (
         "SONG_NEWER",
         "{} is from a newer version: you can listen to it.",
     ),

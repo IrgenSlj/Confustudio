@@ -68,6 +68,8 @@ export async function live(page, confu, site, mod) {
     const took = Date.now() - began;
     await reads(hand, 'the hand\'s step stays');
     says(await call('look'), '101', 'the window has the tempo');
+    const told = "document.getElementById('told').textContent";
+    await page.until(`${told}.startsWith('The agent changed the song.')`, 'the window says who changed it');
     if (!(await page.eval(PLAYING))) throw new Error('the song stopped at the agent\'s change');
 
     // One undo in the window takes the agent's change, the next the hand's.
@@ -100,6 +102,7 @@ export async function live(page, confu, site, mod) {
     says(await call('play', { do: 'play' }), 'It plays', 'and starts it');
     await page.until(PLAYING, 'it plays');
     await call('play', { do: 'stop' });
+    await page.until(`${told} === ''`, 'what it said of the agent goes away', 10_000);
     return `a change lands in ${took} ms`;
   } finally {
     end();

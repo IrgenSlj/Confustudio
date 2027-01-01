@@ -58,8 +58,8 @@ pub(super) fn schema(tool: &str) -> Option<Value> {
         ),
         "hits" => {
             let does = "set: exactly these; add and remove: these too; clear: none; later and \
-                 earlier: move all by `by` steps, going round; thin: take out every second hit; \
-                 higher and lower: move all notes by `by` semitones; soft, hard and normal: how \
+                 earlier: move all by `by` steps, going round; thin: drop every second hit; \
+                 higher and lower: all notes by `by` semitones; soft, hard and normal: how \
                  hard these are, or all";
             let steps = "As `look` writes them: `1 5 9 13`, with notes `1 A1, 5 C2+E2 for 4` (steps long); `3 soft` \
                  or `7 hard`; or `every beat`, `beats 2 4`, `off-beats` (3 7 11 15)";
@@ -77,7 +77,7 @@ pub(super) fn schema(tool: &str) -> Option<Value> {
                     ),
                     (
                         "section",
-                        text("Or a section's, as `Groove (2)`: changes that one alone."),
+                        text("Or a section's, as `Groove (2)`: that one alone."),
                     ),
                     changes(change, &["track", "do"]),
                 ],
@@ -112,6 +112,7 @@ pub(super) fn schema(tool: &str) -> Option<Value> {
                         "track",
                         text("What gets the effect; a group or `Master` too"),
                     ),
+                    ("instead", text("The track it replaces")),
                 ],
                 &["what"],
             )

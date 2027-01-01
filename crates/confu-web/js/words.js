@@ -86,6 +86,7 @@ export const WORDS = {
   SONG_SAVED_WITHOUT: '{} is saved without {} of its sounds: this browser does not have them.',
   SONG_UNSAVED: 'The file was not saved. {}',
   SONG_OPENED: '{} is open. Undo brings back the song before it.',
+  AGENT_CHANGED: 'The agent changed the song. Undo takes it back.',
   SONG_NEWER: '{} is from a newer version: you can listen to it.',
   NO_OURS: 'The song did not open. {}',
   LONG_SONG: 'It is too long for a song.',

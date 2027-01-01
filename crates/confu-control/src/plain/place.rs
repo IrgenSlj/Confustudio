@@ -227,17 +227,42 @@ impl<'a> Place<'a> {
             .max()
     }
 
-    /// Gives `track` these `steps` here, and the pattern it plays them from
+    /// The length of the longest track here.
+    pub fn longest(&self) -> u32 {
+        let tracks = self.project.tracks().iter();
+        let lengths = tracks.filter_map(|t| Some(self.sequence(t.seq)?.length));
+        lengths.max().unwrap_or(0)
+    }
+
+    /// Gives `track` these `steps` of a `length` here, and the pattern it plays them from
     /// now when that is a new one for it. A section that shares its pattern
     /// gets a copy for the track: what the others play stays.
-    pub fn put(&self, track: BlockId, steps: Steps) -> Result<(Command, Option<String>), Error> {
+    pub fn put(
+        &self,
+        track: BlockId,
+        steps: Steps,
+        length: u32,
+    ) -> Result<(Command, Option<String>), Error> {
         let source = self.plays(track);
-        let set = |pattern, steps| Command::SetSteps {
-            track,
-            pattern,
-            steps,
+        let now = self.sequence(track);
+        let grown = now.is_some_and(|s| s.length != length);
+        let set = |pattern, steps| {
+            let steps = Command::SetSteps {
+                track,
+                pattern,
+                steps,
+            };
+            let length = Command::SetLength {
+                track,
+                pattern,
+                length,
+            };
+            match grown {
+                true => Command::Batch([length, steps].into()),
+                false => steps,
+            }
         };
-        let same = self.sequence(track).is_some_and(|s| s.steps == steps);
+        let same = !grown && now.is_some_and(|s| s.steps == steps);
         let Some((song, at)) = self.section.filter(|_| !same) else {
             return Ok((set(source, steps), None));
         };

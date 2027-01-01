@@ -8,7 +8,7 @@ use confu_json::Value;
 use confu_modules::{REGISTRY, kit};
 use confu_sdk::Family;
 use confu_song::{
-    Block, Chain, Command, Project, TRACK_NAME, TrackKind, add_pedal, add_track, lane,
+    Block, Chain, Command, Project, TRACK_NAME, TopologyEdit, TrackKind, add_pedal, add_track, lane,
 };
 
 use super::sound::strip;
@@ -70,7 +70,7 @@ fn with_faces(names: Vec<String>) -> Vec<String> {
 
 /// The edit `doc.add` asks for.
 pub(crate) fn add(project: &Project, params: &[(String, Value)]) -> Result<Edit, Error> {
-    let p = Params::new(params, &["what", "name", "track", REVISION])?;
+    let p = Params::new(params, &["what", "name", "track", "instead", REVISION])?;
     made(project, &p).map_err(kept)
 }
 
@@ -87,14 +87,30 @@ fn made(project: &Project, p: &Params) -> Result<Edit, Error> {
             ..e
         })?;
     let (called, new) = all().swap_remove(at);
+    let mut gone = None;
     let (command, name) = match new {
         New::Track(module, kind) => {
             let name = given("name")?.unwrap_or_else(|| called.clone());
-            let (command, _) = add_track(project, module, name.trim(), kind).ok_or_else(|| {
-                let message = "Every mixer channel is taken: a new track needs a free one.";
-                Error::new(Code::OutOfRange, message).at("what")
-            })?;
-            (command, None)
+            let mut room = project.clone();
+            let mut commands = Vec::new();
+            if let Some(instead) = given("instead")? {
+                let tracks = super::tracks(project);
+                let track = &project.tracks()
+                    [pick("track", &tracks, &instead).map_err(|e| e.at("instead"))?];
+                gone = Some(track.name.clone());
+                commands.push(Command::Topology(TopologyEdit::RemoveTrack(track.seq)));
+                commands.push(Command::Topology(TopologyEdit::RemoveVoice(track.target)));
+                (Command::Batch(commands.clone()).admit(&mut room))
+                    .map_err(|e| Error::project(e, "instead"))?;
+            }
+            let (command, _) = add_track(&room, module, name.trim(), kind)
+                .ok_or_else(|| Error::new(Code::OutOfRange, full(project)).at("what"))?;
+            commands.push(command);
+            (Command::Batch(commands), None)
+        }
+        New::Effect(_) if given("instead")?.is_some() => {
+            let message = "Only a new track takes the place of one: leave `instead` out.";
+            return Err(Error::params("instead", message));
         }
         New::Effect(module) => {
             let Some(track) = given("track")? else {
@@ -119,10 +135,34 @@ fn made(project: &Project, p: &Params) -> Result<Edit, Error> {
     if cut {
         said += &format!(" The name was cut: a name has {TRACK_NAME} letters at most.");
     }
+    if let Some(gone) = gone {
+        said += &format!(" {gone} is gone; `undo` brings it back.");
+    }
     Ok(Edit {
         commands: [command].into(),
         said,
     })
+}
+
+/// Why no track goes into `project`, whose mixer is full, and what to do:
+/// the tracks without a step in any pattern can go.
+fn full(project: &Project) -> String {
+    let steps = |seq| {
+        let mut patterns = project.patterns().iter();
+        patterns.any(|p| (p.sequence(seq)).is_some_and(|s| s.steps.iter().any(Option::is_some)))
+    };
+    let tracks = project.tracks().iter().zip(super::tracks(project));
+    let silent: Vec<String> = (tracks.filter(|(track, _)| !steps(track.seq)))
+        .map(|(_, name)| name)
+        .collect();
+    let which = match silent.is_empty() {
+        true => "Every track there is has steps.".to_string(),
+        false => format!("These have no steps: {}.", silent.join(", ")),
+    };
+    format!(
+        "Every mixer channel is taken. {which} To put the new track in a track's place, name that \
+         one as `instead`."
+    )
 }
 
 /// The pedals `strip` has, and where they are; none where none can go.

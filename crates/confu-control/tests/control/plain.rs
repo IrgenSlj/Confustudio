@@ -563,6 +563,79 @@ fn a_new_track_comes_by_its_instruments_name_and_takes_notes() {
     assert_eq!(*t.project(), before);
 }
 
+#[test]
+fn a_new_track_takes_the_place_of_one_when_the_mixer_is_full() {
+    let mut t = Talk::trailer();
+    while t.project().free_channel().is_some() {
+        t.say("doc.add", r#"{"what":"Kick","name":"Spare"}"#);
+    }
+    let full = t.project().clone();
+    // The refusal says which tracks play nothing, and how to go on.
+    let told = t.refused("doc.add", r#"{"what":"Strings"}"#);
+    assert!(told.contains("Spare"), "{told}");
+    assert!(told.contains("`instead`"), "{told}");
+    assert!(!told.contains("Snare"), "it plays: {told}");
+    let silent = full.tracks().last().unwrap().name.clone();
+    let params = format!(r#"{{"what":"Strings","name":"Choir","instead":"{silent}"}}"#);
+    let said = t.say("doc.add", &params);
+    assert!(said.contains("Choir: a new track, Strings,"), "{said}");
+    assert!(said.contains(&format!("{silent} is gone")), "{said}");
+    let names: Vec<_> = t
+        .project()
+        .tracks()
+        .iter()
+        .map(|t| t.name.clone())
+        .collect();
+    assert_eq!(names.len(), full.tracks().len());
+    assert!(names.contains(&"Choir".to_string()) && !names.contains(&silent));
+    t.say("doc.undo", "{}");
+    assert_eq!(*t.project(), full, "one undo brings it back");
+    // An effect takes no track's place.
+    let told = t.refused(
+        "doc.add",
+        r#"{"what":"Reverb","track":"Snare","instead":"Kick"}"#,
+    );
+    assert!(told.contains("instead"), "{told}");
+}
+
+#[test]
+fn an_empty_track_grows_to_what_the_others_play() {
+    let mut t = Talk::trailer();
+    let p = t.project();
+    let long = |p: &Project| {
+        let longest = |x: &confu_song::Pattern| {
+            let steps = p.tracks().iter().filter_map(|t| x.sequence(t.seq));
+            steps.map(|s| s.length).max().unwrap_or(0)
+        };
+        let found = p.patterns().iter().find(|x| longest(x) > 16);
+        found.map(|x| (x.name.clone(), longest(x)))
+    };
+    let (pattern, length) = long(p).expect("the trailer has a pattern of more than a bar");
+    t.say("doc.add", r#"{"what":"Strings","name":"Choir"}"#);
+    let before = t.project().clone();
+    let hits =
+        |what: &str| format!(r#"{{"pattern":"{pattern}","changes":[{{"track":"Choir",{what}}}]}}"#);
+    // A bar that fits stays a bar, and repeats.
+    t.say("doc.hits", &hits(r#""do":"set","steps":"1 A3""#));
+    let of = |t: &Talk| {
+        let p = t.project();
+        let pattern = p.patterns().iter().find(|x| x.name == pattern).unwrap();
+        pattern
+            .sequence(p.tracks().last().unwrap().seq)
+            .unwrap()
+            .length
+    };
+    assert_eq!(of(&t), 16);
+    t.say("doc.undo", "{}");
+    t.say("doc.hits", &hits(r#""do":"set","steps":"1 A3, 19 C4""#));
+    assert_eq!(of(&t), length);
+    assert_eq!(t.steps(&pattern, "Choir"), [1, 19]);
+    t.say("doc.undo", "{}");
+    assert_eq!(*t.project(), before, "one undo takes back steps and length");
+    let told = t.refused("doc.hits", &hits(r#""do":"set","steps":"1 A3, 999 C4""#));
+    assert!(told.contains(&format!("steps 1 to {length}")), "{told}");
+}
+
 /// The words the tool `add` lists for `what`.
 fn offered(t: &mut Talk) -> Value {
     let caller = Caller {

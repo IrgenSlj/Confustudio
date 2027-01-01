@@ -47,16 +47,27 @@ fn change(project: &Project, place: &Place, p: &Params) -> Result<(Command, Stri
     let word = Params::need("do", text(p, "do")?)?.to_lowercase();
     let by = p.integer("by", STEPS as u64)?.unwrap_or(1) as usize;
     let given = listed(p)?;
-    let lane = Lane {
+    let mut lane = Lane {
         track,
         sequence,
         voicing: Voicing::of(project, track),
         signature: place.signature(),
     };
-    let steps = (lane.changed(&word, given.as_deref(), by))
-        .map_err(|message| Error::new(Code::OutOfRange, message).at("steps"))?;
+    let mut steps = lane.changed(&word, given.as_deref(), by);
+    // An empty track plays a bar. Steps past it take the others' length.
+    let longer = Sequence {
+        length: place.longest(),
+        ..sequence.clone()
+    };
+    let empty = sequence.steps.iter().all(Option::is_none);
+    if steps.is_err() && empty && longer.length > sequence.length {
+        lane.sequence = &longer;
+        steps = lane.changed(&word, given.as_deref(), by);
+    }
+    let (sequence, was) = (lane.sequence, sequence);
+    let steps = steps.map_err(|message| Error::new(Code::OutOfRange, message).at("steps"))?;
 
-    let (was, now) = (written(project, track, sequence), {
+    let (was, now) = (written(project, track, was), {
         let after = Sequence {
             steps: steps.clone(),
             ..sequence.clone()
@@ -77,7 +88,7 @@ fn change(project: &Project, place: &Place, p: &Params) -> Result<(Command, Stri
         late.any(Option::is_some)
     });
     let changed = sequence.steps != steps;
-    let (command, new) = place.put(track.seq, steps)?;
+    let (command, new) = place.put(track.seq, steps, sequence.length)?;
     let from = match new {
         Some(pattern) => format!(" (now from {pattern})"),
         None => place.from(track.seq),

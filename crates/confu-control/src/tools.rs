@@ -58,8 +58,7 @@ pub(crate) static TOOLS: [Tool; 19] = [
         name: "hits",
         title: "Change what tracks play",
         method: "doc.hits",
-        doc: "Change what tracks play, in a pattern or in one section alone: all changes at once, \
-              as one undo step.",
+        doc: "Change what tracks play, in a pattern or in one section alone, as one undo step.",
         hints: (false, true, false),
         plain: true,
     },
@@ -67,8 +66,8 @@ pub(crate) static TOOLS: [Tool; 19] = [
         name: "sound",
         title: "Change controls",
         method: "doc.sound",
-        doc: "Change volumes, effects and other controls, all at once, as one undo step. Each \
-              change gives `to`, `by` or `turn`.",
+        doc: "Change volumes, effects and other controls, as one undo step. Each change gives \
+              `to`, `by` or `turn`.",
         hints: (false, true, false),
         plain: true,
     },
@@ -76,7 +75,7 @@ pub(crate) static TOOLS: [Tool; 19] = [
         name: "add",
         title: "Add a track or an effect",
         method: "doc.add",
-        doc: "Add a new track with an instrument, or an effect to a track. One at a time.",
+        doc: "Add a track with an instrument, or an effect to a track. One at a time.",
         hints: (false, false, false),
         plain: true,
     },

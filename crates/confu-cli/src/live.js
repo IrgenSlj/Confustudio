@@ -68,7 +68,7 @@ const does = {
     if ((await kept()).at !== at) return { no: 'changed' };
     const input = document.getElementById('song');
     const files = new DataTransfer();
-    files.items.add(new File([song], 'The agent’s change'));
+    files.items.add(new File([song], 'The agent’s change', { type: 'application/x-confu-agent' }));
     input.files = files.files;
     input.dispatchEvent(new Event('change'));
     const took = await within(async () => {

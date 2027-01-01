@@ -243,6 +243,13 @@ pub(super) fn read(
                 }
                 None => (group, None),
             };
+            // `1 C2 hard for 4` says the same as `1 C2 for 4 hard`.
+            let (group, last) = match group.split_last() {
+                Some((word, rest)) if last.is_none() && Force::called(word).is_some() => {
+                    (rest, Force::called(word))
+                }
+                _ => (group, last),
+            };
             let (steps, sounds) = place(group, bar, beat, length).ok_or_else(|| {
                 format!("`{}`: write steps as {}.", group.join(" "), voicing.shown())
             })?;
@@ -406,6 +413,11 @@ mod tests {
                 [None, Some(Soft), Some(Hard)],
             ),
             ("1 3 soft 5", &Voicing::Drum, [Some(Soft), Some(Soft), None]),
+            (
+                "1 A1 for 2, 3 C2 soft for 2, 5 E2 for 2 hard",
+                &bass,
+                [None, Some(Soft), Some(Hard)],
+            ),
             (
                 "ghost 1 3, 5",
                 &Voicing::Drum,
