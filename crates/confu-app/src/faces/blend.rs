@@ -179,6 +179,12 @@ impl State {
         self.desk.moved
     }
 
+    /// Whether the microphone's switch is on.
+    pub(crate) fn talks(&mut self) -> bool {
+        self.read_desk();
+        param("mic").is_some_and(|at| self.desk.settings[at] >= 0.5)
+    }
+
     /// Whether a channel, or the master, is in the headphones.
     pub(crate) fn cueing(&self) -> bool {
         let mut settings = SETTINGS.iter().zip(&self.desk.settings);

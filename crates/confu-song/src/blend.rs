@@ -247,6 +247,12 @@ impl Slots {
         Ok(head)
     }
 
+    /// Brings the host's input in at the mixer's microphone, its left side: a
+    /// voice has one.
+    pub fn talk(&self, patch: &mut Patch) {
+        patch.input = Some((self.mixer, "mic", "mic"));
+    }
+
     /// Puts the pedals `on`, as the document they are in compiled to `rack`,
     /// between the head of the channel `strip` and the mixer. Without a pedal
     /// or a source there the set stays as it is.

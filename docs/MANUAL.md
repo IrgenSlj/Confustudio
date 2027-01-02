@@ -748,4 +748,7 @@ recorded.
 To play an instrument or a voice into the set, tap the number at the top of a
 **MIXER** channel and choose **INPUT** in place of its deck. It comes in with the
 fader down, so nothing howls: raise it, best with headphones. The list says how
-late you hear yourself. The browser asks you first.
+late you hear yourself. The browser asks you first. To talk over the music
+instead, slide **TALK OVER** in the mixer's **MIC** section to **ON**, or to
+**TALK** to turn the music down while you speak. Its **LEVEL** starts at zero, so
+turn it up. There is one input: the last place you chose has it.

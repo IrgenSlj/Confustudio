@@ -151,7 +151,7 @@ pub enum Action {
     /// Lay the hot cues of the player with this id so.
     AutoCue(usize, Auto),
     /// The device's input on this channel of the mixer, or on none.
-    Feed(Option<usize>),
+    Feed(Option<crate::faces::Ear>),
     /// Take away this hot cue of the player with this id.
     DropCue(usize, usize),
     /// Bring a sound to this sampler: from the library, or from a file while

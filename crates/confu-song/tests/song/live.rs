@@ -140,3 +140,18 @@ fn mixer_live_playing_holds_back_the_latent_pedals_of_every_chain() {
         assert_eq!(kept, module.bypass != HELD, "{}", module.kind);
     }
 }
+
+/// The host's input comes in over no cable: a patch that takes it in, or at
+/// another place, is another graph all the same.
+#[test]
+fn a_patch_that_takes_the_input_elsewhere_is_another_graph() {
+    let without = compile(&Project::factory(), Cue::default());
+    let at = |ports| {
+        let mut patch = without.clone();
+        patch.input = ports;
+        patch
+    };
+    let (mic, channel) = (at(Some((0, "mic", "mic"))), at(Some((0, "ch1_l", "ch1_r"))));
+    assert!(!without.same_graph(&mic) && !mic.same_graph(&channel));
+    assert!(mic.same_graph(&mic.clone()));
+}

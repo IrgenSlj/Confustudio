@@ -38,7 +38,7 @@ mod semantic;
 mod source;
 mod waves;
 pub(crate) use semantic::{pedals_key, stepped};
-pub(crate) use source::Feed;
+pub(crate) use source::{Ear, Feed};
 pub(crate) use waves::{Aim, Part, Shown};
 mod wheel;
 
@@ -637,7 +637,7 @@ pub fn show(
     let state = &mut all.slots[slot];
     state.corner = corner;
     state.levels = all.levels;
-    state.hears = all.feed.heard();
+    state.hears = all.feed.channel();
     let open = all.open.as_ref().filter(|open| open.at.0 == slot);
     state.lists = open.map(|open| open.at.1);
     state.turn = asks.turn;

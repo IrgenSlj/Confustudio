@@ -14,7 +14,7 @@ use confu_song::{Patch, SampleRef, compile, compile_live};
 use super::App;
 use super::saving::titled;
 use crate::deck::{Place, Take};
-use crate::faces::{Light, Transport};
+use crate::faces::{Ear, Light, Transport};
 use crate::set::DECKS;
 use confu_widgets::strings::Text;
 
@@ -39,8 +39,8 @@ pub(super) struct Mix {
     phones: bool,
     /// The player that leads the others.
     leader: Option<usize>,
-    /// The channel that hears the device's input.
-    input: Option<usize>,
+    /// Where the device's input is heard.
+    input: Option<Ear>,
 }
 
 /// What a player's face asks of its deck, on the mixer's channel `strip`.
@@ -190,7 +190,7 @@ impl App {
             place
         });
         let song = Some(self.tempo());
-        let input = self.views.faces.feed.heard();
+        let input = self.views.faces.feed.channel();
         let heard = |strip: usize| input != Some(strip);
         let deck = |strip| (self.set.players()).find(|&(at, _)| at == strip && heard(at));
         let leader = self.views.faces.leader;
@@ -247,7 +247,7 @@ impl App {
         let strip = self.set.players().find(|&(_, player)| player == id);
         let faces = &mut self.views.faces;
         strip.is_some_and(|(strip, _)| {
-            faces.feed.heard() != Some(strip) && desk::on_air(strip, faces.desk())
+            faces.feed.channel() != Some(strip) && desk::on_air(strip, faces.desk())
         })
     }
 
@@ -270,9 +270,14 @@ impl App {
             let bars = take.bars().map(|words| (GRID as u32, words));
             patch.modules[slot as usize].data.extend(bars);
         }
-        if let Some(strip) = mix.input {
-            set.hear(&mut patch, strip)?;
-        }
+        let fed = match mix.input {
+            Some(Ear::Channel(strip)) => set.hear(&mut patch, strip).map(|_| Some(strip))?,
+            Some(Ear::Mic) => {
+                set.talk(&mut patch);
+                None
+            }
+            None => None,
+        };
         if let Some(leader) = mix.leader {
             set.lead(&mut patch, leader as u8);
         }
@@ -281,7 +286,7 @@ impl App {
         let entered = self.link.set().is_some();
         let waits = |slot: u32, id: &str| {
             let channel = id.strip_prefix("ch").and_then(|id| id.bytes().next());
-            let mut waiting = decks.iter().map(|deck| deck.strip).chain(mix.input);
+            let mut waiting = decks.iter().map(|deck| deck.strip).chain(fed);
             waiting
                 .any(|strip| set.strips[strip] == Some(slot) || channel == Some(b'1' + strip as u8))
         };
@@ -300,6 +305,7 @@ impl App {
     /// Compiles on song or topology edits. Live face gestures only update
     /// the addressed params and keep their values in the recovery patch.
     pub(super) fn sync(&mut self) {
+        self.follow_mic();
         let track = self.session.selection().track();
         self.link.select(track, &mut self.out);
         let metronome = &self.settings.metronome;

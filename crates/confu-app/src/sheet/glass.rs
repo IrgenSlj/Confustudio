@@ -121,7 +121,6 @@ pub(super) fn stats(ui: &Ui, glass: Rect, device: &Device<'_>, (tokens, point): 
         },
     );
     let lines = [
-        (Text::PressToSound, (pressed, false)),
         (Text::LateEvents, counted(|e| e.counters.late_events)),
         (Text::SilentFrames, counted(|e| e.dropped_frames)),
         (Text::DroppedEvents, counted(|e| e.counters.dropped_events)),
@@ -132,13 +131,19 @@ pub(super) fn stats(ui: &Ui, glass: Rect, device: &Device<'_>, (tokens, point): 
         (Text::EasesOff, eased),
         (Text::Underruns, counted(|e| e.xruns)),
         (Text::Memory, (memory, false)),
+        // The longest: alone in the last row, it has the whole width.
+        (Text::PressToSound, (pressed, false)),
     ];
     let top = inside.top() + 2.0 * block;
     let half = (inside.width() - px(GLASS_PAD)) / 2.0;
     for (i, (text, (value, wrong))) in lines.into_iter().enumerate() {
         let x = inside.left() + (i % 2) as f32 * (half + px(GLASS_PAD));
         let y = top + (i / 2) as f32 * px(LINE);
-        let rect = Rect::from_min_size(pos2(x, y), vec2(half, px(LINE)));
+        let wide = match text {
+            Text::PressToSound => inside.width(),
+            _ => half,
+        };
+        let rect = Rect::from_min_size(pos2(x, y), vec2(wide, px(LINE)));
         look.line(ui, rect, text, &value, wrong);
     }
 }

@@ -11,19 +11,36 @@ use crate::asks::Asks;
 use crate::menu::{Came, Menu, Row};
 use crate::set::Set;
 
-/// The device's input on a channel of the mixer.
+/// Where the mixer takes the device's input in.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Ear {
+    /// A channel, from 0, in place of its deck.
+    Channel(usize),
+    /// Its microphone, over the music.
+    Mic,
+}
+
+/// The device's input on the mixer.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct Feed {
-    /// The channel it was chosen on, from 0.
-    pub strip: Option<usize>,
+    /// Where it was asked for.
+    pub at: Option<Ear>,
     /// Once the page has it open: how late it is heard, in milliseconds.
     pub late: Option<f32>,
 }
 
 impl Feed {
+    /// Where it is heard.
+    pub(crate) fn heard(self) -> Option<Ear> {
+        self.late.and(self.at)
+    }
+
     /// The channel that hears it.
-    pub(crate) fn heard(self) -> Option<usize> {
-        self.late.and(self.strip)
+    pub(crate) fn channel(self) -> Option<usize> {
+        match self.heard()? {
+            Ear::Channel(strip) => Some(strip),
+            Ear::Mic => None,
+        }
     }
 }
 
@@ -81,7 +98,7 @@ impl State {
         let rect = face.live.lamps[lamp].rect.translate(face.corner);
         let id = semantic::id(&format!("ch{}_input", strip + 1)).with(slot);
         let key = ui.interact(rect, id, Sense::focusable_noninteractive());
-        let on = self.feed.strip == Some(strip);
+        let on = self.feed.at == Some(Ear::Channel(strip));
         let deck = match set.decks().get(strip) {
             Some(_) => set.name_at(strip as u8),
             None => Text::NoDeck.name().to_owned(),
@@ -102,7 +119,7 @@ impl State {
         match open.menu.show(ui, (&key, room), label, tokens, asks) {
             Came::Shut(chosen) => {
                 self.open = None;
-                let feed = chosen.map(|row| (row == 1).then_some(strip));
+                let feed = chosen.map(|row| (row == 1).then_some(Ear::Channel(strip)));
                 let feed = feed.filter(|feed| on != feed.is_some());
                 asks.actions.extend(feed.map(Action::Feed));
             }

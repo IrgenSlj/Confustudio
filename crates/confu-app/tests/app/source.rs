@@ -18,9 +18,11 @@ fn choose(d: &mut Driver, n: u8, row: &str) {
     d.frame(Vec::new());
 }
 
-/// The loudest of `blocks` of the left side, with `level` at the input.
+/// The loudest of `blocks` of the left side, with a tone as loud as `level`
+/// at the input: a low cut lets it through.
 fn loudest(d: &mut Driver, blocks: usize, level: f32) -> f32 {
-    let input = [[level; 128]; 2];
+    let tone: [f32; 128] = std::array::from_fn(|i| if i / 32 % 2 == 0 { level } else { -level });
+    let input = [tone; 2];
     let mut most = 0.0_f32;
     for _ in 0..blocks {
         let [mut l, mut r, mut cl, mut cr] = [[0.0; 128]; 4];
@@ -126,4 +128,67 @@ fn a_phone_s_list_has_rows_for_a_finger() {
     let row = d.node("INPUT").bounds().expect("a row");
     let tall = (row.y1 - row.y0) as f32 * d.scale();
     assert!(tall >= 43.9, "{tall} pixels");
+}
+
+/// Slides the microphone's switch over by `by` of its width.
+fn slide_mic(d: &mut Driver, by: f32) {
+    let wide = d.node("Microphone mode").bounds().expect("a switch");
+    d.drag_by(
+        "Microphone mode",
+        vec2(by * (wide.x1 - wide.x0) as f32, 0.0),
+    );
+    d.frame(Vec::new());
+    d.frame(Vec::new());
+}
+
+/// The switch of the mixer's microphone opens the device's input, its level
+/// at zero, and shuts it. The song plays on under it.
+#[test]
+fn mx1_microphone_takes_the_input_once_its_switch_is_on() {
+    let mut d = mixing();
+    d.app.asks();
+    assert!(loudest(&mut d, 300, 0.0) > 0.05, "the song plays");
+    assert_eq!(d.app.asks(), None, "off until it is turned on");
+    slide_mic(&mut d, 1.0);
+    assert_eq!(d.app.asks(), Some(Ask::Input(true)));
+    d.app.input(Some(12.4));
+    d.frame(Vec::new());
+    d.key("Space", Modifiers::NONE);
+    loudest(&mut d, 2000, 0.0);
+    assert!(loudest(&mut d, 300, 0.5) < 1e-3, "its level is at zero");
+    d.drag_by("Microphone level", vec2(0.0, -300.0));
+    d.frame(Vec::new());
+    loudest(&mut d, 100, 0.0);
+    assert!(loudest(&mut d, 100, 0.5) > 0.1, "it is heard");
+    d.key("Space", Modifiers::NONE);
+    d.frame(Vec::new());
+    loudest(&mut d, 100, 0.0);
+    assert!(loudest(&mut d, 300, 0.0) > 0.05, "over the song");
+
+    slide_mic(&mut d, -1.0);
+    assert_eq!(d.app.asks(), Some(Ask::Input(false)));
+}
+
+/// A no turns the switch off again, and a channel that takes the input has it
+/// from the microphone.
+#[test]
+fn mx1_microphone_goes_off_when_the_input_is_refused_or_taken() {
+    let mut d = mixing();
+    let off = |d: &Driver| d.node("Microphone mode").value().as_deref() == Some("Off");
+    assert!(off(&d));
+    slide_mic(&mut d, 1.0);
+    assert!(!off(&d));
+    d.app.input(None);
+    d.frame(Vec::new());
+    d.frame(Vec::new());
+    assert!(off(&d));
+    d.app.asks();
+
+    slide_mic(&mut d, 1.0);
+    d.app.input(Some(10.0));
+    d.app.asks();
+    choose(&mut d, 1, "INPUT");
+    d.frame(Vec::new());
+    assert!(off(&d), "there is one input");
+    assert_eq!(d.app.asks(), None, "and it stays open");
 }

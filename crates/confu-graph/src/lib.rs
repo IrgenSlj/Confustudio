@@ -199,6 +199,7 @@ impl Patch {
             && self.output == other.output
             && self.cue == other.cue
             && self.record == other.record
+            && self.input == other.input
             && self.midi == other.midi
             && self
                 .modules
