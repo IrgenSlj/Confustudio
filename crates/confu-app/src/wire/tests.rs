@@ -1,5 +1,5 @@
 use super::*;
-use egui::epaint::{Mesh, Vertex};
+use egui::epaint::{Mesh, Primitive, Vertex};
 use egui::{ClippedPrimitive, Color32, PlatformOutput, TexturesDelta};
 
 /// Input records, as the page writes them.

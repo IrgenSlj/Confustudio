@@ -4,7 +4,7 @@
 //! padded to four. Numbers are little-endian; text is UTF-8. A host that
 //! meets a kind it does not know skips it by its length.
 
-use egui::epaint::{ImageData, Primitive};
+use egui::epaint::ImageData;
 use egui::{
     ColorImage, CursorIcon, Event, Key, Modifiers, MouseWheelSource, MouseWheelUnit, PointerButton,
     Pos2, RawInput, Rect, TextureFilter, TextureId, TextureWrapMode, TouchDeviceId, TouchId,
@@ -29,6 +29,8 @@ use crate::midi::Port;
 use crate::outputs::Outputs;
 use crate::stats::Timing;
 use confu_widgets::sort_few;
+
+mod mesh;
 
 /// The slots of the status card's lines, in the order it shows them.
 pub mod note {
@@ -836,52 +838,13 @@ pub fn write(mut frame: Frame, messages: &[Message], page: &[u8], out: &mut Vec<
             }
         });
     }
-    let (mut vertices, mut indices, mut draws) = (Vec::new(), Vec::new(), Vec::new());
-    for clipped in &frame.primitives {
-        let mut draw = |clear: bool, c: Rect, texture: u32, first: u32, count: u32| {
-            draws.extend_from_slice(&u32::from(clear).to_le_bytes());
-            for v in [c.min.x, c.min.y, c.max.x, c.max.y] {
-                draws.extend_from_slice(&v.to_le_bytes());
-            }
-            for n in [texture, first, count] {
-                draws.extend_from_slice(&n.to_le_bytes());
-            }
-        };
-        match &clipped.primitive {
-            Primitive::Mesh(mesh) if !mesh.indices.is_empty() => {
-                let base = (vertices.len() / 20) as u32;
-                let first = (indices.len() / 4) as u32;
-                for v in &mesh.vertices {
-                    for x in [v.pos.x, v.pos.y, v.uv.x, v.uv.y] {
-                        vertices.extend_from_slice(&x.to_le_bytes());
-                    }
-                    vertices.extend_from_slice(&v.color.to_array());
-                }
-                for i in &mesh.indices {
-                    indices.extend_from_slice(&(base + i).to_le_bytes());
-                }
-                let count = mesh.indices.len() as u32;
-                draw(
-                    false,
-                    clipped.clip_rect,
-                    texture(mesh.texture_id),
-                    first,
-                    count,
-                );
-            }
-            Primitive::Clear(rect) => draw(true, clipped.clip_rect.intersect(*rect), 0, 0, 0),
-            _ => {}
-        }
-    }
     for (id, name) in &frame.prints {
         record(out, output::PRINT, |b| {
             b.extend_from_slice(&texture(*id).to_le_bytes());
             b.extend_from_slice(name.as_bytes());
         });
     }
-    record(out, output::VERTICES, |b| b.extend_from_slice(&vertices));
-    record(out, output::INDICES, |b| b.extend_from_slice(&indices));
-    record(out, output::DRAWS, |b| b.extend_from_slice(&draws));
+    mesh::write(&frame.primitives, out);
     // The page frees these once it has painted the frame: its draws may
     // still use them.
     let mut free: Vec<_> = frame.textures.free.iter().map(|id| texture(*id)).collect();
