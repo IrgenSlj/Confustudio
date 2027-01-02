@@ -519,7 +519,7 @@ takes the note the pads would give it.
 The roll shows two octaves and opens centred on the pattern's notes. The
 wheel scrolls it; over a note, the wheel moves that note instead. The piano
 underneath plays two octaves, a finger a note, and **+** and **−** beside it
-move an octave; by tracks it has a key for each track. The letters on its left octave play it from a computer's
+move an octave; by tracks each track has a key. The letters on its left octave play it from a computer's
 keyboard. **VELO** makes the stems' lane twice as tall, and small again. A
 tapped note shows its values in the bar above, in place of the length. Tap a
 note's name on the left to hear it before you place it.
@@ -560,12 +560,12 @@ value there.
   points, or a **STEP** for each place of the **GRID**. The rest of the curve
   stays as it was. GRID is also what points fall on.
 - **BEAT**, **BAR**, **PATTERN** and **SONG** are how long the curve lasts.
-  A curve over a beat or a bar starts again each time: a dip over a beat
-  makes the sound pump. The shape stays and gets that long. Over the song
-  the curve crosses all sections, and each keeps its part. It wins over the
-  pattern's curve, which shows faintly and goes on where the song's has none.
-- **CURVE** turns the curve off and on again. Off, it stays as you drew it,
-  in grey, and the knob rules.
+  Over a beat or a bar it starts again each time: a dip over a beat makes
+  the sound pump. Over the song it crosses all sections, and each keeps its
+  part. It wins over the pattern's curve, which shows faintly and goes on
+  where the song's has none.
+- **CURVE** turns the curve off and on. Off, it stays in grey, and the knob
+  rules.
 - **SHAPES** has eight to start from, and eight that change the curve: turn
   it upside down, play it backwards, faster or slower, further from the
   middle or nearer, smooth its lines, or tidy away points it can do without.
@@ -575,20 +575,17 @@ value there.
   up to the end, and **REMOVE** takes its points. What lies outside never
   changes. A tap on the numbers, or beside the curve, lets the range go.
 - While you record, hold a finger on the glass: the control follows its
-  height, and is written where the song is, until you let go. The rest of
-  the curve stays.
+  height and is written there until you let go. The rest of the curve stays.
 - **COPY TO** puts the curve on another control. For an LFO the key is
   **MOVES**: the control that it moves.
 - Tap a point to pick it. **AFTER** then says what comes next: a line, a
   hold, or **let go**, where the knob rules until the next point.
   **− POINT** takes it away.
 - **REMOVE**, tapped twice, takes the whole curve or the LFO away.
-- A control goes with its curve on the screen, and has a **dot**. Turn it
-  and your hand takes over, from where the curve had it: you hear what you
-  turn, the curve waits, and the dot becomes a **ring**.
+- A control goes with its curve, and has a **dot**. Turn it and your hand
+  takes over: the curve waits, and the dot becomes a **ring**.
 - **BACK**, at the foot of the screen and on this page while a curve waits,
-  lets the curves go on. So do the next PLAY, undoing the turn and editing
-  the curve.
+  lets it go on. So do the next PLAY, an undo and an edit of the curve.
 - An LFO can run freely from the start of the song, restart on every bar,
   or restart on every note.
 - A drag is stored once, when you let go, so one gesture is one undo step.
@@ -606,10 +603,10 @@ between the two. A closed red band repeats the pattern you hear and puts it
 on the pads. A green arrow down plays the sections on. Either waits for the
 loop to end.
 
-While the song plays, the console goes along with it: the name on the
-screen, the pads and the pattern are those of the section you hear. Nothing
-turns under your finger. A pattern you edit or pick with the arrows at its
-name stays in hand until the song comes back to it, or stops.
+While the song plays, the name on the screen, the pads and the pattern are
+those of the section you hear. Nothing turns under your finger. A pattern you
+edit or pick with the arrows at its name stays in hand until the song comes
+back to it, or stops.
 
 - **PATTERNS** has 64 of them on the pads, in the banks A to D. A tap picks
   one, and it starts when the loop ends. **+** makes a new one.
@@ -619,9 +616,9 @@ name stays in hand until the song comes back to it, or stops.
 - **FILE** has the songs, import and export, the look and the settings.
 
 The screen shows the whole song, each section in its pattern's colour and as
-long as it lasts. Touch one there to pick it, and drag it to move it: the
-others make room. Tap the picked one to put the needle on the bar under your
-finger: the song goes on from there, or starts there with the next Play.
+long as it lasts. Touch one there to pick it, and drag it to move it. Tap the
+picked one to put the needle on that bar: the song goes on from there, or
+starts there with the next Play.
 
 <!-- more -->
 
@@ -629,8 +626,7 @@ Tap a section and then **TRACKS** to give a track a pattern of its own
 there, so one section can pair the drums' fill with the bass's verse: pick
 the pattern under PATTERNS first, then tap the track. Tap it again and it
 plays the section's. A section shows a lamp for each track that goes its own
-way. Every track counts the song in the same bars, so a section starts at
-the same moment for all of them.
+way. A section starts at the same moment for all tracks.
 
 ## Playing live
 
@@ -748,7 +744,7 @@ recorded.
 To play an instrument or a voice into the set, tap the number at the top of a
 **MIXER** channel and choose **INPUT** in place of its deck. It comes in with the
 fader down, so nothing howls: raise it, best with headphones. The list says how
-late you hear yourself. The browser asks you first. To talk over the music
-instead, slide **TALK OVER** in the mixer's **MIC** section to **ON**, or to
-**TALK** to turn the music down while you speak. Its **LEVEL** starts at zero, so
-turn it up. There is one input: the last place you chose has it.
+late you hear yourself. The browser asks you first. To talk over the music,
+slide **TALK OVER** in the mixer's **MIC** section to **ON**, or to **TALK** to
+turn the music down meanwhile. Its **LEVEL** starts at zero. There is one
+input: the last place you chose has it.

@@ -919,11 +919,11 @@ mod tests {
         let mut on = [true; 4];
         for n in 0..40_000usize {
             if n % 32 == 0 {
-                for l in 0..4 {
+                for (l, alone) in alone.iter_mut().enumerate() {
                     let cutoff = 60.0 * (1 + (n / 32 * (l + 3)) % 200) as f32;
                     let resonance = ((n / 320 + l) % 11) as f32 / 10.0;
                     four.set(l, cutoff, resonance, SR);
-                    alone[l].set(cutoff, resonance, SR);
+                    alone.set(cutoff, resonance, SR);
                 }
             }
             if n % 777 == 0 {
