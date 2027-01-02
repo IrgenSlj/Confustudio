@@ -179,10 +179,6 @@ pub fn lines(ui: &Ui, display: Rect, foot: &Foot, tokens: &Tokens, actions: &mut
     } else if let Some((shown, heard)) = plays {
         let rect = line(lower, &shown, grey);
         hear(rect, "playback", Text::Playback.name(), Some(heard));
-    } else {
-        let name = foot.session.project().pattern(foot.session.cue().pattern);
-        let name = name.map_or("", |p| p.name.as_str());
-        line(lower, &Text::StoppedAt.with(name), grey);
     }
     if foot.waits && back(ui, key, tokens) {
         actions.push(Action::Back);

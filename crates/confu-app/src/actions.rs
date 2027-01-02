@@ -1,8 +1,8 @@
-//! The track's actions at the foot of the instrument panel, under their
-//! heading as the first version had them: its name to type and its colour
-//! key ([`Picker`]), another instrument, export, the sound's reset and the
-//! fine tuning, the player's presets as a file, and last, a row to itself, Delete track, which asks once
-//! more before it goes. Each is one undo step, and undo gives a deleted
+//! The track's actions at the foot of the instrument panel, folded under
+//! their heading until a tap on it: its name to type and its colour key
+//! ([`Picker`]), another instrument, export, the sound's reset and the fine
+//! tuning, and last, a row to itself, Delete track, which asks once more
+//! before it goes. Each is one undo step, and undo gives a deleted
 //! track back as it was: its place, its steps in every pattern, its voice.
 
 use confu_song::{BlockId, Command, Project, TRACK_NAME, Track};
@@ -28,7 +28,10 @@ use crate::room::INSIDE;
 const GAP: f32 = 8.0;
 /// The heading's height, in rows, and the rows of keys under it.
 pub(crate) const HEAD: f32 = 0.65;
-const ROWS: f32 = 5.0;
+const ROWS: f32 = 4.0;
+/// Half the width of the arrow that says the rows drop, and its inset.
+const DROP: f32 = 4.5;
+const DROP_IN: f32 = 10.0;
 
 /// What the actions are for.
 pub struct Of<'a> {
@@ -36,8 +39,6 @@ pub struct Of<'a> {
     pub track: &'a Track,
     /// What takes its sound back, where it is not as it started.
     pub reset: Option<Command>,
-    /// Whether the player has presets of their own.
-    pub presets: bool,
 }
 
 /// What the panel has to do for a frame of the actions.
@@ -52,6 +53,8 @@ pub enum Came {
 /// The track's actions, and what they hold between frames.
 #[derive(Default)]
 pub struct Actions {
+    /// Whether the rows under the heading show.
+    open: bool,
     /// The name field.
     name: Field,
     /// The track Delete track asks to confirm.
@@ -88,6 +91,7 @@ impl Actions {
         if !seen || !self.in_sight {
             self.deleting = None;
         }
+        self.open = true;
         self.pressed = Some((track, press));
     }
 
@@ -97,8 +101,9 @@ impl Actions {
     }
 
     /// How tall the block is.
-    pub fn tall(tokens: &Tokens) -> f32 {
-        (HEAD + ROWS) * tokens.sizes.touch_min
+    pub fn tall(&self, tokens: &Tokens) -> f32 {
+        let rows = if self.open { HEAD + ROWS } else { 1.0 };
+        rows * tokens.sizes.touch_min
     }
 
     /// The block for a track in `under`, seen through `well`.
@@ -123,9 +128,18 @@ impl Actions {
         let ui = &mut node(ui, under, title, (Role::Group, title));
         ui.shrink_clip_rect(well);
         let (tall, u) = (tokens.sizes.touch_min, under.width() / INSIDE);
-        let head = pos2(under.left(), under.top() + HEAD / 2.0 * tall);
-        let ink = colour(tokens.colours.ink);
-        plain::heading(ui.painter(), title, (head, under.right(), u), ink);
+        if self.heading(ui, (under, u), title, tokens) {
+            self.open = !self.open;
+            self.deleting = None;
+            self.colour.shut();
+            ui.ctx().request_repaint();
+            return self.open.then_some(Came::Unseen);
+        }
+        if !self.open {
+            self.in_sight = false;
+            let hides = !well.expand(1.0).contains_rect(under);
+            return (hides && walked(ui, under)).then_some(Came::Unseen);
+        }
         let row = |n: f32| {
             let top = under.top() + (HEAD + n) * tall;
             Rect::from_min_size(pos2(under.left(), top), vec2(under.width(), tall))
@@ -159,18 +173,37 @@ impl Actions {
             asks.actions.extend(of.reset.map(Action::Load));
         }
 
-        share_presets(ui, row(3.0), of.presets, tokens, asks);
-
-        let place = (row(4.0), pressed == Some(Press::Delete));
+        let place = (row(3.0), pressed == Some(Press::Delete));
         self.delete(ui, place, (project, track), tokens, asks);
         self.in_sight = well.expand(1.0).contains_rect(under);
         if replace {
             return Some(Came::Replace);
         }
-        let focus = ui.memory(|m| m.focused());
-        let focus = focus.and_then(|id| ui.ctx().read_response(id));
-        let walked = focus.is_some_and(|r| r.gained_focus() && under.contains_rect(r.rect));
-        (walked && !self.in_sight).then_some(Came::Unseen)
+        (!self.in_sight && walked(ui, under)).then_some(Came::Unseen)
+    }
+
+    /// The heading over the rows, `title`, at the top of `under`, where a
+    /// unit takes `u`: whether a tap folds or unfolds them.
+    fn heading(&self, ui: &Ui, (under, u): (Rect, f32), title: &str, tokens: &Tokens) -> bool {
+        let tall = tokens.sizes.touch_min;
+        let tall = if self.open { HEAD * tall } else { tall };
+        let bar = Rect::from_min_size(under.min, vec2(under.width(), tall));
+        let r = ui.interact(bar, Id::unique("track actions"), Sense::click());
+        r.widget_info(|| WidgetInfo::labeled(Role::Button, true, Text::ShowTrackActions.name()));
+        ui.ctx()
+            .accesskit_node_builder(r.id, |node| node.set_expanded(self.open));
+        let ink = colour(tokens.colours.ink);
+        let right = under.right() - (DROP_IN + 2.0 * DROP) * u;
+        plain::heading(ui.painter(), title, (bar.left_center(), right, u), ink);
+        let (at, d) = (
+            pos2(under.right() - (DROP_IN / 2.0 + DROP) * u, bar.center().y),
+            DROP * u,
+        );
+        let way = if self.open { -0.5 * d } else { 0.5 * d };
+        let drop = [vec2(-d, -way), vec2(0.0, way), vec2(d, -way)].map(|by| at + by);
+        ui.painter().line(drop.to_vec(), Stroke::new(1.5 * u, ink));
+        crate::fittings::knob::ring(ui, &r, tokens);
+        r.clicked()
     }
 
     /// The name field: what is typed there renames the track.
@@ -231,6 +264,13 @@ impl Actions {
         asks.actions
             .extend(target.command(project).map(Action::Edit));
     }
+}
+
+/// Whether the keyboard has just walked to a control in `under`.
+fn walked(ui: &Ui, under: Rect) -> bool {
+    let focus = ui.memory(|m| m.focused());
+    let focus = focus.and_then(|id| ui.ctx().read_response(id));
+    focus.is_some_and(|r| r.gained_focus() && under.contains_rect(r.rect))
 }
 
 /// The places of two keys that share `row`.

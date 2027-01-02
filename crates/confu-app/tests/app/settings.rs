@@ -17,16 +17,21 @@ fn settings_cpu_indicator_reads_the_engines_load() {
             .map(|n| (n.role(), n.value().map(str::to_owned), n.numeric_value()))
     };
     assert_eq!(cpu(&d), None, "no engine, no figure");
-    let status = Status {
-        load: 0.424,
-        steady: 0.204,
-        ..Status::default()
+    let report = |d: &mut Driver, steady: f32| {
+        let status = Status {
+            load: 0.924,
+            steady,
+            ..Status::default()
+        };
+        d.app.status(status, d.time * 1000.0);
+        d.frame(Vec::new());
     };
-    d.app.status(status, d.time * 1000.0);
-    d.frame(Vec::new());
+    report(&mut d, 0.604);
+    assert_eq!(cpu(&d), None, "nothing to worry about");
+    report(&mut d, 0.744);
     assert_eq!(
         cpu(&d),
-        Some((Role::Meter, Some("20%".to_owned()), Some(20.0))),
+        Some((Role::Meter, Some("74%".to_owned()), Some(74.0))),
         "the steady load, not the held peak"
     );
     assert!(
@@ -45,7 +50,8 @@ fn settings_gear_opens_a_sheet_whose_switch_hides_the_cpu_figure() {
     let mut d = Driver::new();
     let report = |d: &mut Driver| {
         let status = Status {
-            load: 0.424,
+            load: 0.924,
+            steady: 0.8,
             ..Status::default()
         };
         d.app.status(status, d.time * 1000.0);

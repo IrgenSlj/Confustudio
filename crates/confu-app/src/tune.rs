@@ -184,8 +184,9 @@ fn to_cents(track: &Track) -> impl Fn(i32) -> Option<Command> {
     }
 }
 
-/// The fold key, on while folded: a tap folds the `notes` on show to `scale` and unfolds them, a
-/// hold or Shift puts the lights out.
+/// The fold key, on while folded: a tap folds the `notes` on show to `scale`
+/// and unfolds them, a hold or Shift puts the lights out. Without any to
+/// fold its place is bare.
 pub(crate) fn fold(
     ui: &Ui,
     rect: Rect,
@@ -194,13 +195,15 @@ pub(crate) fn fold(
     look: &Look,
     asks: &mut Asks,
 ) {
-    let any = notes && scale.shape != Shape::Chromatic;
+    if !notes || scale.shape == Shape::Chromatic {
+        return;
+    }
     let word = Text::FoldKey.name().to_uppercase();
     let at = (rect, Id::unique("fold"));
-    let folded = any && modes.folded(scale);
-    let r = black::switch(ui, at, (Text::FoldRows, &word), (any, folded), look);
+    let folded = modes.folded(scale);
+    let r = black::switch(ui, at, (Text::FoldRows, &word), (true, folded), look);
     near(ui, &r);
-    r.widget_info(|| WidgetInfo::selected(egui::Role::Button, any, folded, Text::FoldRows.name()));
+    r.widget_info(|| WidgetInfo::selected(egui::Role::Button, true, folded, Text::FoldRows.name()));
     if let Some(held) = bar::pressed(ui, &r) {
         let held = held || ui.input(|i| i.modifiers.shift);
         asks.actions.push(Action::Function(Function::Fold { held }));

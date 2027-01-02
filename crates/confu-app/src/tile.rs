@@ -15,8 +15,10 @@ use crate::pads::Grid;
 use crate::prints;
 use crate::seq::{self, Cap, Faces};
 
-/// The light of a pad that is there but does not play.
-pub(crate) const RESTS: f32 = 0.1;
+/// The light of a pad that is there but does not play: as strong as the
+/// song's parts on the screen. And of one that waits, between its flashes.
+pub(crate) const RESTS: f32 = 0.86;
+pub(crate) const WAITS: f32 = 0.1;
 /// A name's size and its inset from the lower left; its corner's words'
 /// from theirs.
 const NAME: f32 = 19.0;

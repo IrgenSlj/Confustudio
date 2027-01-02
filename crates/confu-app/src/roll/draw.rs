@@ -56,8 +56,7 @@ const NAME: f32 = 9.0;
 const NAME_LEAST: f32 = 6.0;
 const NAME_IN: f32 = 5.0;
 const CAPTION: f32 = 10.0;
-/// White keys in two octaves; a black key's width and height of a white's.
-const WHITES: usize = 14;
+/// A black key's width and height of a white's.
 const BLACK: [f32; 2] = [0.62, 0.6];
 /// From the top of the piano to the middle of its black keys' names, and
 /// from their foot to the white ones'.
@@ -146,10 +145,20 @@ pub(super) fn stems(lane: Rect) -> Rect {
     lane.shrink2(vec2(0.0, LANE_INSET))
 }
 
-/// The `n`th of the piano's keys, from the C at its left.
-fn key_at(piano: Rect, n: i32) -> Rect {
-    let wide = piano.width() / WHITES as f32;
-    let whites = (0..n).filter(|&k| !black(k)).count() as f32;
+/// The `n`th of the piano's keys, from the C at its left: as wide as the
+/// keys it has leave room for.
+fn key_at(layout: &Layout, n: i32) -> Rect {
+    let whites = |to: i32| (0..to).filter(|&k| !black(k)).count() as f32;
+    let piano = layout.piano;
+    // A black key at the end stands half out over a white one that is not
+    // there.
+    let over = if black(layout.keys - 1) {
+        BLACK[0] / 2.0
+    } else {
+        0.0
+    };
+    let wide = piano.width() / (whites(layout.keys) + over);
+    let whites = whites(n);
     let left = piano.left() + whites * wide;
     if black(n) {
         let size = vec2(wide * BLACK[0], piano.height() * BLACK[1]);
@@ -161,11 +170,11 @@ fn key_at(piano: Rect, n: i32) -> Rect {
 }
 
 /// The key a finger at `at` strikes: a black one lies over the white.
-pub(super) fn struck(piano: Rect, at: Pos2) -> Option<i32> {
+pub(super) fn struck(layout: &Layout, at: Pos2) -> Option<i32> {
     let on = |dark: bool| {
-        (0..ROWS).find(|&n| {
+        (0..layout.keys).find(|&n| {
             let gap = if dark { 0.0 } else { KEY_GAP / 2.0 };
-            black(n) == dark && key_at(piano, n).expand2(vec2(gap, 0.0)).contains(at)
+            black(n) == dark && key_at(layout, n).expand2(vec2(gap, 0.0)).contains(at)
         })
     };
     on(true).or_else(|| on(false))
@@ -235,7 +244,9 @@ pub(super) fn show(ui: &mut Ui, middle: Rect, cx: &Cx, state: &mut State, asks: 
         piano(ui, (focus, keys, place), cx, &look, asks);
     }
     lane_key(ui, layout.lane_name, state, &look);
-    octave(ui, place, state, &look);
+    if !by_track || state.scrolls(12) || state.scrolls(-12) {
+        octave(ui, place, state, &look);
+    }
     let r = ui.interact(layout.rows, Part::Rows.id(), Sense::hover());
     r.widget_info(|| WidgetInfo::labeled(egui::Role::Group, true, Text::RollNotes.name()));
     let by = wheel::upright(ui, &r);
@@ -670,9 +681,9 @@ fn piano(
     let c = &look.tokens.colours;
     // A faint white key, on the plate.
     let under = mix(c.recess, c.milk_100, 1.0 - PAST);
-    let (whites, blacks): (Vec<i32>, Vec<i32>) = (0..ROWS).partition(|&n| !black(n));
+    let (whites, blacks): (Vec<i32>, Vec<i32>) = (0..place.layout.keys).partition(|&n| !black(n));
     for n in whites.into_iter().chain(blacks) {
-        let (rect, note, dark) = (key_at(place.layout.piano, n), place.piano + n, black(n));
+        let (rect, note, dark) = (key_at(&place.layout, n), place.piano + n, black(n));
         let (within, struck) = keys.sounds(cx, note, look.led);
         let (face, ink) = caps(c, dark);
         let light = if dark { BLACK_LIGHT } else { SCALE_LIGHT };

@@ -228,7 +228,7 @@ impl Instrument {
         cx: &Cx,
         asks: &mut Asks,
     ) -> (f32, Rect) {
-        let block = Actions::tall(cx.tokens);
+        let block = self.actions.tall(cx.tokens);
         let (end, foot) = (tall * u + END, well.height() - END - block);
         let whole = (end + block + END) / u;
         if core::mem::take(&mut self.reveal) || self.actions.waits() {
@@ -253,7 +253,6 @@ impl Instrument {
             project,
             track,
             reset,
-            presets: !cx.settings.presets.is_empty(),
         };
         match self.actions.show(ui, (under, well), of, cx.tokens, asks) {
             Some(Came::Replace) => {

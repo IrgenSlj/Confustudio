@@ -1,8 +1,8 @@
 //! The instrument and the pedals on the pads' place, as the settings can
 //! have them: the track's instrument on one page, or the pedals of a chain
-//! three beside each other, as tall as the pads. The ribbon turns from one
-//! to the other, the black keys act on the instrument or the picked pedal,
-//! and what they offer to choose lies on the sixteen pads. The strip, the
+//! beside each other, as tall as the pads and as wide as all of the middle.
+//! The ribbon turns from one to the other and acts on the picked pedal, the
+//! black keys act on the instrument, and what they offer to choose lies on the sixteen pads. The strip, the
 //! screen and the performance strip stay as they are.
 
 use confu_song::{BlockId, Chain, Command, GROUP_NAME, Project, TRACK_NAME, TopologyEdit};
@@ -88,8 +88,6 @@ enum Named {
     Track(BlockId),
     /// Its sound, by its instrument.
     Sound(BlockId),
-    /// A pedal.
-    Pedal(BlockId),
     /// A group.
     Group(BlockId),
 }
@@ -177,27 +175,26 @@ impl State {
         let tokens = cx.tokens;
         let shadow = &tokens.shadows.well;
         paint::rounded_box(ui.painter(), rect, WELL, tokens.colours.recess, shadow);
-        let grid = Grid::page(rect);
+        let grid = match shows {
+            Shows::Instrument => Grid::page(rect),
+            Shows::Effects => Grid::whole(rect),
+        };
         self.faces.fit(grid.pads[0].size());
         black::ribbon(ui.painter(), grid.bar, tokens);
-        black::column(ui.painter(), grid.tray, tokens);
         match (shows, chain) {
             (Shows::Effects, Some(chain)) => self.effects(cx, ui, &grid, (chain, rack), asks),
             (Shows::Effects, None) => {}
-            (Shows::Instrument, _) => self.instrument(cx, ui, &grid, asks),
+            (Shows::Instrument, _) => {
+                black::column(ui.painter(), grid.tray, tokens);
+                self.instrument(cx, ui, &grid, asks);
+            }
         }
         self.asking.settle(ui);
     }
 
-    /// The parts of the ribbon that are always there, INSTRUMENT, EFFECTS,
-    /// Undo and Redo. Returns those with a line at their left.
-    fn ends(
-        &mut self,
-        (cx, shows): (&Cx, Shows),
-        ui: &Ui,
-        look: &Look<'_>,
-        asks: &mut Asks,
-    ) -> Vec<Rect> {
+    /// The parts of the ribbon that are always there, INSTRUMENT and
+    /// EFFECTS. Returns the place of the second.
+    fn tabs(&mut self, shows: Shows, ui: &Ui, look: &Look<'_>, asks: &mut Asks) -> Rect {
         for (at, (to, text)) in TABS.into_iter().zip([
             (Shows::Instrument, Text::InstrumentPanel),
             (Shows::Effects, Text::ShowEffects),
@@ -221,8 +218,7 @@ impl State {
                 }
             }
         }
-        let [undo, redo] = column::history(cx, ui, column::ENDS, look, asks);
-        vec![column::part(look.ribbon, TABS[1]), undo, redo]
+        column::part(look.ribbon, TABS[1])
     }
 
     /// A key of the ribbon that stays on: whether it was pressed.
@@ -271,7 +267,6 @@ impl State {
                 let voice = project.topology().voice(block)?;
                 chooser::keep((project, &voice.instrument), &name, cx.settings)
             }
-            Named::Pedal(_) => None,
         };
         asks.actions.extend(typed.and_then(keep));
         true

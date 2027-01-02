@@ -1,7 +1,7 @@
 //! The patterns on the pads, a bank at a time, and their keys.
 
 use super::*;
-use crate::tile::{Says, Tile, bare, light, lit};
+use crate::tile::{RESTS, Says, Tile, WAITS, bare, light};
 
 /// The next pattern flashes this often.
 const FLASHES: f64 = 2.0;
@@ -50,10 +50,19 @@ impl State {
                 enabled: true,
                 says: Says::Name(&pattern.name),
                 foot: if next && calm { "NEXT" } else { "" }.to_owned(),
-                cap: lit(
-                    index,
-                    now.pattern == pattern.id || (next && bright && !calm),
-                    tokens,
+                cap: light(
+                    hues::pattern(index, tokens),
+                    match now.pattern == pattern.id {
+                        true => 1.0,
+                        false if next && !calm => {
+                            if bright {
+                                1.0
+                            } else {
+                                WAITS
+                            }
+                        }
+                        false => RESTS,
+                    },
                 ),
                 picked: pattern.id == picked,
                 ..bare(place(index))

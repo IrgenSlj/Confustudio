@@ -125,15 +125,15 @@ From top to bottom:
   its track's colour with a white light, and at the right end the black
   **MST**, the master. Tap it to take the whole mix in hand; tap
   it again to show or hide the returns.
-  Each drum lights in a bright colour of its own. **Colour**, in the
-  instrument rack, gives a track one of 96 colours or your own; **Auto**
+  Each drum lights in a bright colour of its own. **Colour**, under
+  **TRACK ACTIONS** in the instrument rack, gives a track one of 96 colours or your own; **Auto**
   gives its first one back.
 - **The instrument rack** opens on the left from the instrument key, and
   **the pedalboard** on the right from FX. With **Panels on the pads** on,
   in the settings, both open in the pads' place instead: the instrument on
   one page, or the tall pedals in a row, which you swipe sideways, with the
-  way of the sound on the screen and the keys for the picked one in the
-  right column. The same key brings the pads back. While the song plays,
+  way of the sound on the screen. At the top right **REPLACE** puts another
+  pedal in the picked one's place and **COPY** a second beside it. The same key brings the pads back. While the song plays,
   the pictures of the Delay, the Reverb and the Ensemble move with the
   notes that go into them, unless your device asks for less motion. With
   **Artwork on pedals and instruments** off, they wear a plain coat of
@@ -212,7 +212,7 @@ notes stop. A pen works as a precise finger.
   keep, move or send, and **IMPORT** opens one in this
   song's place, one undo away. Files of every earlier version open; one
   from a newer version plays, and **BACK TO MY SONG** returns to yours.
-- **So is a track.** **Export track**, at the instrument panel's foot, saves one
+- **So is a track.** **Export track**, under **TRACK ACTIONS** at the instrument panel's foot, saves one
   with its sound and its pedals; **Import**, among the instruments you can
   add, puts it in any song.
 - **One tab has the song.** Open GB-1 in a second tab and the song goes on
@@ -308,8 +308,8 @@ the knobs under the screen edit its step:
   While you hold or point at one of the three, the screen says what it
   reaches, such as "Clear: all of Intro, every track"; slide your finger
   off the key to call it off.
-- **The keys beside the pads.** **▲** and **▼** show the bar before and
-  after; in Chromatic they move the keys an octave, two at most either way.
+- **The keys beside the pads** are those the track has a use for. In
+  Chromatic **OCT** moves the keys an octave, two at most either way.
   **Hold** keeps played notes sounding until it goes off, or until you
   pick another track. **Chromatic** turns a melodic track's pads into keys
   a semitone apart, C3 bottom left. Every key glows until the song has a
@@ -519,7 +519,7 @@ takes the note the pads would give it.
 The roll shows two octaves and opens centred on the pattern's notes. The
 wheel scrolls it; over a note, the wheel moves that note instead. The piano
 underneath plays two octaves, a finger a note, and **+** and **−** beside it
-move an octave. The letters on its left octave play it from a computer's
+move an octave; by tracks it has a key for each track. The letters on its left octave play it from a computer's
 keyboard. **VELO** makes the stems' lane twice as tall, and small again. A
 tapped note shows its values in the bar above, in place of the length. Tap a
 note's name on the left to hear it before you place it.
@@ -619,7 +619,9 @@ name stays in hand until the song comes back to it, or stops.
 - **FILE** has the songs, import and export, the look and the settings.
 
 The screen shows the whole song, each section in its pattern's colour and as
-long as it lasts. Tap one there to open it on the pads.
+long as it lasts. Touch one there to pick it, and drag it to move it: the
+others make room. Tap the picked one to put the needle on the bar under your
+finger: the song goes on from there, or starts there with the next Play.
 
 <!-- more -->
 

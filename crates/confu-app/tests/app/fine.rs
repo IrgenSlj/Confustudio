@@ -13,7 +13,7 @@ fn open_in(name: &str, window: Vec2) -> Driver {
     d.tap(name);
     d.frame(Vec::new());
     d.tap(Text::InstrumentKey.name());
-    d.frame(Vec::new());
+    d.unfold();
     assert!(d.shows(Text::ReplaceInstrument.name()));
     d
 }

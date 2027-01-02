@@ -113,16 +113,23 @@ impl Tracks {
         self.touches.is_empty()
     }
 
-    /// Where the rows lie at `layout`, over the `shown` steps.
-    pub(super) fn place(&self, layout: Layout, shown: core::ops::Range<usize>) -> Place {
+    /// Where the rows lie at `layout`, over the `shown` steps. The tracks'
+    /// keys share the piano's width, and where all of them fit, the octave's
+    /// place too.
+    pub(super) fn place(&self, mut layout: Layout, shown: core::ops::Range<usize>) -> Place {
         let rows = (self.rows.len() as i32 - self.low).min(ROWS);
+        let piano = self.low / 12 * 12;
+        layout.keys = (self.rows.len() as i32 - piano).clamp(1, ROWS);
+        if self.most() == 0 {
+            layout.piano = layout.piano.union(layout.octave);
+        }
         Place {
             layout,
             first: shown.start,
             steps: shown.len().max(1),
             root: 0,
             low: self.low,
-            piano: self.low / 12 * 12,
+            piano,
             shown: ((1_u64 << rows) - 1) as u32,
             scale: Scale::default(),
             lit: false,

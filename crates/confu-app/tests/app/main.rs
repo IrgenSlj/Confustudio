@@ -680,6 +680,14 @@ impl Driver {
         self.fingers(&[(contact, Phase::Up, at[at.len() - 1])]);
     }
 
+    /// Unfolds the track's actions in the instrument panel.
+    fn unfold(&mut self) {
+        self.frame(Vec::new());
+        self.bring(Text::ShowTrackActions.name());
+        self.tap(Text::ShowTrackActions.name());
+        self.idle(50.0);
+    }
+
     /// Focuses the track named `name` from its digit key.
     fn focus_track(&mut self, name: &str) {
         let digit = format!("Digit{}", self.track(name) + 1);
@@ -840,6 +848,7 @@ mod share;
 mod signature;
 mod sliders;
 mod slides;
+mod song_map;
 mod sounds;
 mod source;
 mod spoken;

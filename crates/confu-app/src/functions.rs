@@ -1,10 +1,10 @@
 //! The function keys beside the pads (S1): the column of black keys, from
-//! the pads' top to their foot. From the top: the bar before and after,
-//! sideways like time, or in Chromatic an octave up and down; Hold and
-//! Chords; Chromatic, a whole key; the velocity key and Dice. A key that
-//! stays on is amber. Chords turns too: a push and a drag picks the chord
-//! it names under its word. The velocity key names its position there;
-//! Dice opens a sheet, and is on while the steps vary.
+//! the pads' top to their foot. Only the keys the track has a use for stand
+//! there, and they share its whole height: in Chromatic an octave up and
+//! down; Hold and Chords; Chromatic, twice as tall; the velocity key and
+//! Dice. A key that stays on is amber. Chords turns too: a push and a drag
+//! picks the chord it names under its word. The velocity key names its
+//! position there; Dice opens a sheet, and is on while the steps vary.
 
 use confu_widgets::strings::Text;
 use confu_widgets::tokens::Tokens;
@@ -38,19 +38,24 @@ struct Key {
 }
 
 impl Key {
+    /// How many shares of the column it takes: Chromatic two.
+    fn share(&self) -> usize {
+        1 + usize::from(self.function == Function::Chromatic)
+    }
+
     /// Whether a push and a drag turns it, too.
     fn turns(&self) -> bool {
         self.enabled && self.function == Function::Chords
     }
 }
 
-/// Draws the function keys for `focus`, showing `bar`, or for the `kit` on
-/// the pads, and asks for what they do. A kit in hand is `ready` to go on
+/// Draws the function keys for `focus`, or for the `kit` on the pads, and
+/// asks for what they do. A kit in hand is `ready` to go on
 /// the pads.
 pub fn show(
     ui: &mut Ui,
     grid: &Grid,
-    (focus, bar): (&Focus<'_>, usize),
+    focus: &Focus<'_>,
     (kit, ready): (Option<&Kit<'_>>, bool),
     modes: &Modes,
     tokens: &Tokens,
@@ -58,26 +63,18 @@ pub fn show(
 ) {
     let keys = kit.is_some() || modes.keys(focus.track);
     let melodic = matches!(focus.track.kind, confu_song::TrackKind::Melodic { .. });
-    let bars = focus.pages.count(focus.length());
-    let (up, down) = if let Some(kit) = kit {
-        (kit.turn + 1 < kit.turns, kit.turn > 0)
-    } else if keys {
-        (modes.base < REACH, modes.base > -REACH)
+    // The lamps over the pads turn to the other bars, so on the steps no
+    // key does.
+    let turns = if let Some(kit) = kit {
+        Some([
+            (Text::KitUp, "PADS +", kit.turn + 1 < kit.turns),
+            (Text::KitDown, "PADS \u{2212}", kit.turn > 0),
+        ])
     } else {
-        (bar > 0, bar + 1 < bars)
-    };
-    let [(up_text, up_face), (down_text, down_face)] = if kit.is_some() {
-        [(Text::KitUp, "PADS +"), (Text::KitDown, "PADS \u{2212}")]
-    } else if keys {
-        [
-            (Text::OctaveUp, "OCT +"),
-            (Text::OctaveDown, "OCT \u{2212}"),
-        ]
-    } else {
-        [
-            (Text::PreviousBar, "\u{2039} BAR"),
-            (Text::NextBar, "BAR \u{203a}"),
-        ]
+        keys.then_some([
+            (Text::OctaveUp, "OCT +", modes.base < REACH),
+            (Text::OctaveDown, "OCT \u{2212}", modes.base > -REACH),
+        ])
     };
     let position = match modes.velocity {
         None => ("OFF", Text::Off.name()),
@@ -93,70 +90,34 @@ pub fn show(
         choice: None,
     };
     let dice = focus.dice();
-    let half = |from| black::slot(grid.tray, from, 1);
-    let column = [
-        (half(0), key(Function::Up, up_text, up_face, None, up)),
-        (
-            half(1),
-            key(Function::Down, down_text, down_face, None, down),
-        ),
-        (
-            half(2),
-            key(
-                Function::Hold,
-                Text::HoldNotes,
-                "HOLD",
-                Some(modes.hold),
-                true,
-            ),
-        ),
-        (
-            half(3),
-            Key {
-                choice: Some(play::voicing(modes.voicing).0),
-                ..key(
-                    Function::Chords,
-                    Text::Chords,
-                    "CHORDS",
-                    Some(modes.chords),
-                    melodic && kit.is_none(),
-                )
-            },
-        ),
-        (
-            black::slot(grid.tray, 4, 2),
-            key(
-                Function::Chromatic,
-                Text::ChromaticPads,
-                "CHROMATIC",
-                Some(keys),
-                melodic || ready,
-            ),
-        ),
-        (
-            half(6),
-            Key {
-                choice: Some(position.0),
-                ..key(
-                    Function::Velocity,
-                    Text::VelocityKey,
-                    "VEL",
-                    Some(modes.velocity.is_some()),
-                    true,
-                )
-            },
-        ),
-        (
-            half(7),
-            key(
-                Function::Dice,
-                Text::Dice,
-                "DICE",
-                Some(dice.vary.is_some()),
-                kit.is_none(),
-            ),
-        ),
-    ];
+    let mut column = Vec::with_capacity(7);
+    if let Some([up, down]) = turns {
+        for (function, (text, face, on)) in [(Function::Up, up), (Function::Down, down)] {
+            column.push(key(function, text, face, None, on));
+        }
+    }
+    let hold = Some(modes.hold);
+    column.push(key(Function::Hold, Text::HoldNotes, "HOLD", hold, true));
+    if melodic && kit.is_none() {
+        let on = Some(modes.chords);
+        column.push(Key {
+            choice: Some(play::voicing(modes.voicing).0),
+            ..key(Function::Chords, Text::Chords, "CHORDS", on, true)
+        });
+    }
+    if melodic || ready {
+        let (text, on) = (Text::ChromaticPads, Some(keys));
+        column.push(key(Function::Chromatic, text, "CHROMATIC", on, true));
+    }
+    let on = Some(modes.velocity.is_some());
+    column.push(Key {
+        choice: Some(position.0),
+        ..key(Function::Velocity, Text::VelocityKey, "VEL", on, true)
+    });
+    if kit.is_none() {
+        let on = Some(dice.vary.is_some());
+        column.push(key(Function::Dice, Text::Dice, "DICE", on, true));
+    }
     let group = ui.new_child(
         UiBuilder::new()
             .max_rect(grid.tray)
@@ -164,7 +125,9 @@ pub fn show(
             .accessibility_role(egui::accesskit::Role::Group)
             .accessibility_label(Text::PadFunctions.name()),
     );
-    for (rect, key) in column {
+    let shares = column.iter().map(|key| key.share());
+    let places = black::shared(grid.tray, &shares.collect::<Vec<_>>());
+    for (rect, key) in places.into_iter().zip(column) {
         let r = draw(&group, rect, &key, tokens);
         if key.function == Function::Velocity {
             ui.ctx()

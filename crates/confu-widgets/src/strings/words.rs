@@ -146,7 +146,6 @@ strings! {
 
     // The function keys beside the pads, and the keys the pads become.
     PadFunctions: "Pad functions";
-    PreviousBar: "Previous bar", "Show the bar before. In Chromatic, play an octave higher. [More](#pads-and-steps)";
     NextBar: "Next bar", "Show the next bar. In Chromatic, play an octave lower.";
     HoldNotes: "Hold notes", "Played notes keep sounding until Hold goes off. Another track turns it off.";
     ChromaticPads: "Chromatic pads", "The pads play a melodic track's notes, a kit's sounds or a group's tracks. Notes on the song's scale glow.";
@@ -219,6 +218,7 @@ strings! {
     ReplaceInstrument: "Replace instrument";
     ExportTrack: "Export track";
     TrackActions: "Track actions";
+    ShowTrackActions: "Show the track's actions";
     ExportPresets: "Export presets";
     ImportPresets: "Import presets";
     PresetTwice: "{} is here already";
@@ -365,7 +365,7 @@ strings! {
     Done: "Done";
     SongStrip: "Sections";
     SongMap: "Map of the song";
-    HintSong: "Tap a section to open it on the pads";
+    HintSong: "Tap to pick, drag to move, tap again to start there";
     SongModeOf: "Play song", "Play the song's sections in place of the pattern. The change waits for the loop's end.";
     LoopPattern: "Loop the pattern", "On, the pattern you hear repeats. Off, the song plays its sections. The change waits for the loop's end.";
     TheSong: "The song";

@@ -101,7 +101,6 @@ impl State {
         dial::face(ui.painter(), rect, (Text::Bars, &length.to_string()), &look);
         crate::screen::label(ui, rect, Text::Bars, &length.to_string());
         let (leaves, shown) = self.leaves(cx, rows.len());
-        let any = !leaves.is_empty();
         for (i, (words, heard, enabled)) in leaves.into_iter().enumerate() {
             let (left, wide) = LEAVES;
             let rect = part(ribbon, (left + i as f32 * wide, wide));
@@ -119,9 +118,7 @@ impl State {
             }
             lined.extend((i > 0).then_some(rect));
         }
-        let [undo, redo] = column::history(cx, ui, column::ENDS, &look, asks);
-        lined.extend(any.then_some(undo));
-        lined.push(redo);
+        lined.extend(column::history(cx, ui, column::ENDS, &look, asks));
         black::parted(ui.painter(), &lined, tokens);
     }
 }

@@ -89,6 +89,9 @@ pub struct State {
     row: usize,
     of: Option<SongId>,
     turn: usize,
+    /// The section a finger landed on in the song on the screen, and whether
+    /// it was the picked one already.
+    hold: Option<(usize, bool)>,
     /// A name being typed, and what it names.
     naming: Option<(Named, String)>,
     /// A delete waiting for its second press.

@@ -18,7 +18,6 @@ strings! {
     Position: "Transport position";
     Bpm: "BPM";
     // The screen's picture.
-    StepsOn: "{} steps";
     BarOf: "Bar {}";
     PickedSteps: "{} picked";
     SongRows: "{} sections";
@@ -79,7 +78,6 @@ strings! {
     PlayingIs: "Playing {}";
     QueuedIs: "Queued {}";
     BarNow: "bar {}";
-    StoppedAt: "Stopped · {}";
     // The performance strip: the stick, by what it moves, the knobs and the keys.
     Performance: "Performance";
     StickTrack: "Expression", "Push it and the track's sound follows; it springs back. Tap its middle to choose what each way moves.";

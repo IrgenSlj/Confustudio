@@ -43,7 +43,7 @@ fn the_velocity_key_stamps_new_steps_in_three_positions() {
 fn chromatic_makes_a_melodic_tracks_pads_keys() {
     let mut d = Driver::new();
     d.focus_track("Kick");
-    assert!(!d.enabled(Text::ChromaticPads.name()), "drums");
+    assert!(!d.shows(Text::ChromaticPads.name()), "drums");
     d.focus_track("Bass");
     let pads = d.pads();
     d.tap(Text::ChromaticPads.name());

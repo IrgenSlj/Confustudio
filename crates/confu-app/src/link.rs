@@ -335,6 +335,16 @@ impl Link {
         });
     }
 
+    /// Moves the playhead to `tick`: it plays on from there, or starts there.
+    pub fn locate(&mut self, tick: f64, out: &mut Outbox) {
+        out.records(|e| {
+            e.seek(tick);
+        });
+        if let Told::Stopped(at) = &mut self.told {
+            *at = Some(tick);
+        }
+    }
+
     /// Sends the whole song again after the engine dropped edits: every
     /// module afresh in a live load, so no value a dropped edit left
     /// behind survives, then the transport the link last told it, which a

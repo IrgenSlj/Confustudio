@@ -257,14 +257,11 @@ pub fn show(ui: &mut Ui, rect: Rect, scene: &Scene, asks: &mut Asks) {
         }
         return;
     }
-    let facts = steps(&focus, scene);
-    fact(
-        ui,
-        take(&mut left, LINE),
-        "context",
-        &facts,
-        colour(scene.tokens.colours.led),
-    );
+    let facts = facts(&focus, scene);
+    if !facts.is_empty() {
+        let ink = colour(scene.tokens.colours.led);
+        fact(ui, take(&mut left, LINE), "context", &facts, ink);
+    }
     if playing {
         let (row, rows) = laid(left, project.tracks().len());
         let top = left.bottom() - rows as f32 * (LINE + LIGHT_GAP) + LIGHT_GAP;
@@ -301,14 +298,12 @@ pub(crate) fn fact(ui: &mut Ui, row: Rect, salt: &str, facts: &[String], ink: Co
     );
 }
 
-/// The pattern edited: how many of its steps are on, and the bar showing.
-fn steps(focus: &Focus, scene: &Scene) -> Vec<String> {
+/// What the picture of the steps does not tell: the bar showing, of more
+/// than one, and how many steps are picked.
+fn facts(focus: &Focus, scene: &Scene) -> Vec<String> {
     let session = scene.session;
-    let length = focus.length();
-    let on = |&s: &usize| focus.lit(s, scene.modes).is_some();
-    let on = (0..length).filter(on).count();
-    let mut facts = vec![Text::StepsOn.with(format!("{on}/{length}"))];
-    let pages = focus.pages.count(length);
+    let mut facts = Vec::new();
+    let pages = focus.pages.count(focus.length());
     if pages > 1 {
         let bar = focus.pages.name(session.selection().bar());
         let bars = focus.pages.name(pages - 1);
@@ -623,15 +618,18 @@ fn mixer(ui: &mut Ui, rect: Rect, scene: &Scene, asks: &mut Asks) {
     };
     let fresh = scene.engine.is_some();
     let peak = |source| {
-        db(if fresh {
+        if fresh {
             scene.meters.peak(source)
         } else {
             0.0
-        })
+        }
     };
+    // Figures of silence tell nothing: a line shows once it has a sound.
+    let heard = |gain: f32| gain >= SILENT;
     let mut strip = Vec::new();
-    if let Some(source) = source {
-        strip.push(Text::PeakIs.with(peak(source)));
+    let loudest = source.map(peak);
+    if let Some(loudest) = loudest {
+        strip.push(Text::PeakIs.with(db(loudest)));
     }
     // A channel's sound is tapped before its fader, its peak read after.
     let rms = if channel.is_some() {
@@ -639,21 +637,28 @@ fn mixer(ui: &mut Ui, rect: Rect, scene: &Scene, asks: &mut Asks) {
     } else {
         Text::RmsIs
     };
-    strip.push(rms.with(db(sight.map_or(0.0, |s| s.rms))));
-    fact(ui, row(), "strip levels", &strip, colour(c.milk_100));
+    let steady = sight.map_or(0.0, |s| s.rms);
+    strip.push(rms.with(db(steady)));
+    let at = row();
+    if heard(steady) || loudest.is_some_and(heard) {
+        fact(ui, at, "strip levels", &strip, colour(c.milk_100));
+    }
     let loud = scene.engine.and_then(|s| s.loudness);
-    let lufs = loud
+    let measured = loud
         .map(|l| l.integrated)
-        .filter(|&l| f64::from(l) > status::SILENCE_LUFS)
-        .map_or_else(|| "−∞".to_owned(), |l| minus(format!("{l:.1}")));
+        .filter(|&l| f64::from(l) > status::SILENCE_LUFS);
+    let lufs = measured.map_or_else(|| "−∞".to_owned(), |l| minus(format!("{l:.1}")));
     let limiter = slot_of(project, topology.limiter).and_then(|s| u16::try_from(s).ok());
     let gain = (limiter.zip(scene.engine)).map_or(1.0, |(slot, s)| s.gains.of(slot));
     let master = [
-        Text::MasterIs.with(peak(Source::Output)),
+        Text::MasterIs.with(db(peak(Source::Output))),
         Text::LufsIs.with(lufs),
         Text::LimitIs.with(minus(format!("{:.1}", 20.0 * gain.max(1e-5).log10() + 0.0))),
     ];
-    fact(ui, row(), "master levels", &master, led);
+    let at = row();
+    if measured.is_some() || heard(peak(Source::Output)) {
+        fact(ui, at, "master levels", &master, led);
+    }
     if !sends.is_empty() {
         fact(ui, row(), "sends", &sends, led);
     }
@@ -680,9 +685,12 @@ fn sends(project: &Project, at: usize) -> Vec<String> {
         .collect()
 }
 
+/// A gain under this is silence.
+const SILENT: f32 = 1e-5;
+
 /// A gain in decibels, one place after the point.
 fn db(gain: f32) -> String {
-    if gain < 1e-5 {
+    if gain < SILENT {
         return "−∞".to_owned();
     }
     minus(format!("{:.1}", 20.0 * gain.log10()))

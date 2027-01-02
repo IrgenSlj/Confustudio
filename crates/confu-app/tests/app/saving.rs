@@ -236,6 +236,7 @@ fn project_track_exported_from_instrument_panel_imports() {
     d.focus_track(&mono.name);
     d.tap(Text::InstrumentKey.name());
     d.idle(300.0);
+    d.unfold();
     d.bring(Text::ExportTrack.name());
     d.tap(Text::ExportTrack.name());
     assert_eq!(d.app.asks(), Some(Ask::SaveSong(Some(mono.seq))));

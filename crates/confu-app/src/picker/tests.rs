@@ -129,6 +129,9 @@ fn instruments_replace_instrument() {
         .expect("a kick");
     h.session.select(Select::Track(kick));
     h.frame_in(&mut panel, TALL, Vec::new());
+    let events = h.click(Text::ShowTrackActions.name());
+    h.frame_in(&mut panel, TALL, events);
+    h.frame_in(&mut panel, TALL, Vec::new());
     let events = h.click(Text::ReplaceInstrument.name());
     h.frame_in(&mut panel, TALL, events);
     h.frame_in(&mut panel, TALL, Vec::new());

@@ -117,7 +117,7 @@ fn the_strip_sits_centred_over_the_pads_with_the_stick_under_the_transport() {
         assert!((stick.center().x - at("Record").center().x).abs() <= 1.5);
         // The functions keep a column of their own beside the pads.
         let pads = at("Step 4").right();
-        for function in ["Previous bar", "Hold notes", "Velocity key"] {
+        for function in ["Hold notes", "Chromatic pads", "Velocity key"] {
             assert!(at(function).left() > pads);
             assert!(at(function).top() > stick.bottom());
         }
@@ -499,6 +499,7 @@ fn what_is_held_goes_on_through_a_new_graph() {
     let mut d = Driver::sized(vec2(1440.0, 900.0));
     d.focus_track("Clap");
     d.tap(Text::InstrumentKey.name());
+    d.unfold();
     for label in [Text::DeleteTrack, Text::ConfirmDelete] {
         d.frame(Vec::new());
         d.tap(label.name());

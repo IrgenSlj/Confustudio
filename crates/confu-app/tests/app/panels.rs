@@ -391,6 +391,7 @@ fn panels_the_track_keys_grow_with_a_phones_drawer() {
         let mut d = Driver::sized(window);
         d.tap(Text::InstrumentKey.name());
         d.idle(500.0);
+        d.unfold();
         let width = |name: &str| {
             let b = d.node(name).bounds().expect("bounds");
             b.x1 - b.x0
@@ -419,6 +420,7 @@ fn panels_a_drums_knobs_grow_with_a_phones_drawer() {
         d.focus_track("Kick");
         d.tap(Text::InstrumentKey.name());
         d.idle(500.0);
+        d.unfold();
         let of = |name: &str| {
             let b = d.node(name).bounds().expect("bounds");
             Rect::from_min_max(
@@ -482,7 +484,7 @@ fn device_a_drawer_covers_the_tapes() {
     let mut d = Driver::sized(vec2(390.0, 844.0));
     d.focus_track("Lead");
     d.tap(Text::InstrumentKey.name());
-    d.frame(Vec::new());
+    d.unfold();
     for key in [Text::ReplaceInstrument, Text::Sampler, Text::ConfirmReplace] {
         d.tap(key.name());
         d.idle(50.0);
@@ -494,7 +496,10 @@ fn device_a_drawer_covers_the_tapes() {
 /// there as the first is taken again: the track in focus is the same.
 #[test]
 fn the_instrument_panel_stays_on_another_console() {
-    let panel = Text::ReplaceInstrument.name();
+    // On the pads it has keys of its own, at the side the folded actions.
+    let there =
+        |d: &Driver| [Text::ReplaceInstrument, Text::ShowTrackActions].map(|t| d.shows(t.name()));
+    let there = |d: &Driver| there(d).contains(&true);
     let open = |window: Vec2, on_pads: bool| {
         let mut d = Driver::sized(window);
         if on_pads {
@@ -512,19 +517,19 @@ fn the_instrument_panel_stays_on_another_console() {
     };
     for on_pads in [false, true] {
         let mut d = open(vec2(1800.0, 1000.0), on_pads);
-        assert!(d.shows(panel));
+        assert!(there(&d));
         for console in ["MIXER", "PLAYER", "GROOVER"] {
             take(&mut d, console);
-            assert!(d.shows(panel), "on {console}, on the pads: {on_pads}");
+            assert!(there(&d), "on {console}, on the pads: {on_pads}");
         }
         // Side by side, one that covers no neighbour stays.
         take(&mut d, Text::DecksView.name());
-        assert_eq!(d.shows(panel), on_pads);
+        assert_eq!(there(&d), on_pads);
     }
 
     // On a phone nothing lies over the other console, and the keys under it
     // stay.
     let mut d = open(vec2(390.0, 844.0), true);
     take(&mut d, "MIXER");
-    assert!(d.shows(Text::ZoomIn.name()) && !d.shows(panel));
+    assert!(d.shows(Text::ZoomIn.name()) && !there(&d));
 }

@@ -426,7 +426,11 @@ fn automation_every_curve_has_its_lane() {
     let whole = curve(&d);
     let remove = bounds(&d, Text::RemoveCurve.name());
     assert!((whole.bottom() - remove.bottom()).abs() < 1.5);
+    d.tap(Text::UndoEdit.name());
+    d.frame(Vec::new());
     let redo = bounds(&d, Text::RedoEdit.name());
+    d.tap(Text::RedoEdit.name());
+    d.frame(Vec::new());
     assert!((remove.left() - redo.left()).abs() < 1.5, "under REDO");
     assert!((remove.right() - redo.right()).abs() < 1.5);
 

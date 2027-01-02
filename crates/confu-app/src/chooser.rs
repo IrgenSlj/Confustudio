@@ -1,6 +1,7 @@
 //! The preset bar over an instrument or a pedal: it shows the preset the
 //! sound matches, or Custom sound. A tap on the name drops the list of them,
-//! which ends on Save as preset; a drag up or down on it goes through them
+//! which ends on Save as preset, and over an instrument on the player's
+//! presets as a file; a drag up or down on it goes through them
 //! like a wheel, and loads the one it stops on. An instrument's bar has
 //! arrows and a Save key beside it.
 
@@ -14,7 +15,7 @@ use egui::{
     vec2,
 };
 
-use crate::action::Action;
+use crate::action::{Action, Ask};
 use crate::actions::{self, key};
 use crate::asks::Asks;
 use crate::menu::{self, Came, Menu, Row};
@@ -163,7 +164,13 @@ impl Chooser {
         if r.clicked() {
             self.busy = (!open).then(|| (block.id, Busy::List(Menu::default())));
         }
-        chosen = chosen.or(self.list(ui, (&r, room), (block, &sounds), (settings, tokens), asks));
+        chosen = chosen.or(self.list(
+            ui,
+            (&r, room, form),
+            (block, &sounds),
+            (settings, tokens),
+            asks,
+        ));
         let load = chosen.and_then(|at| sounds.load(at, project, block));
         asks.actions.extend(load.map(Action::Load));
     }
@@ -220,7 +227,7 @@ impl Chooser {
     fn list(
         &mut self,
         ui: &Ui,
-        (key, room): (&Response, Rect),
+        (key, room, form): (&Response, Rect, Form),
         (block, sounds): (&Block, &Sounds),
         (settings, tokens): (&Settings, &Tokens),
         asks: &mut Asks,
@@ -246,6 +253,20 @@ impl Chooser {
             apart: count > 0,
             own: false,
         });
+        // A pedal's stand under the rack, once for all of them.
+        let mut files = Vec::with_capacity(2);
+        if form == Form::Whole {
+            if !settings.presets.is_empty() {
+                files.push((Text::ExportPresets, Ask::SavePresets));
+            }
+            files.push((Text::ImportPresets, Ask::LoadPresets));
+        }
+        rows.extend(files.iter().enumerate().map(|(n, (text, _))| Row {
+            words: text.name(),
+            on: false,
+            apart: n == 0,
+            own: false,
+        }));
         let words = (Text::PresetList, &rows[..]);
         match menu.show(ui, (key, room), words, tokens, asks) {
             Came::Open => None,
@@ -253,6 +274,10 @@ impl Chooser {
                 self.busy = None;
                 if chosen == Some(count) {
                     self.begin(ui, block.id, None);
+                }
+                let file = chosen.and_then(|at| at.checked_sub(count + 1));
+                if let Some((_, ask)) = file.and_then(|n| files.into_iter().nth(n)) {
+                    asks.actions.push(Action::Page(ask));
                 }
                 chosen.filter(|&at| at < count)
             }
@@ -516,6 +541,7 @@ mod tests {
         assert!(tap(&mut h, &mut panel, at).is_empty());
         let mut names: Vec<_> = kit::KITS.iter().map(|k| k.name.to_owned()).collect();
         names.push(Text::SaveAsPreset.name().to_owned());
+        names.push(Text::ImportPresets.name().to_owned());
         assert_eq!(rows(&h), names);
         assert!(panel.hold_escape(), "Escape shuts the list first");
         let choose = h.click(&names[2]);

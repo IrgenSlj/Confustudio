@@ -56,8 +56,8 @@ fn project_ribbon_undoes_and_the_pads_open_the_settings() {
     let mut view = State::default();
     h.frame_in(&mut view, MIDDLE, Vec::new());
     let copies = format!("Copy: {}", tile_name(0, &h.session.project().patterns()[0]));
-    let none = h.click(Text::UndoEdit.name());
-    assert_eq!(h.frame_in(&mut view, MIDDLE, none), [], "nothing to undo");
+    let undo = |h: &Harness| h.find(Text::UndoEdit.name(), Role::Button).is_some();
+    assert!(!undo(&h), "nothing to undo");
     press(&mut h, &mut view, &copies);
     press(&mut h, &mut view, Text::FileTab.name());
     let settings = Action::Sheet(Some(Sheet::Settings(Page::General)));

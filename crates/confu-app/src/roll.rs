@@ -74,8 +74,10 @@ struct Layout {
     /// The velocity lane under the rows, and its name's place.
     lane: Rect,
     lane_name: Rect,
-    /// The piano, and the octave's keys beside it.
+    /// The piano, how many keys from a C share its width, and the octave's
+    /// keys beside it.
     piano: Rect,
+    keys: i32,
     octave: Rect,
 }
 
@@ -100,6 +102,7 @@ impl Layout {
             lane: lane.with_min_x(left),
             lane_name: lane.with_max_x(left - SPACE),
             piano: piano.with_max_x(piano.right() - OCTAVE - SPACE),
+            keys: ROWS,
             octave: piano.with_min_x(piano.right() - OCTAVE),
         }
     }
@@ -429,7 +432,7 @@ impl Mode for State {
                     }
                     Some(Part::Names) => self.strike(cx, hold, at, place.note(at.y), out),
                     Some(Part::Piano) => {
-                        if let Some(key) = draw::struck(place.layout.piano, at) {
+                        if let Some(key) = draw::struck(&place.layout, at) {
                             self.strike(cx, hold, at, place.piano + key, out);
                         }
                     }

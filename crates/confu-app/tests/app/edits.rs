@@ -14,7 +14,7 @@ fn the_colour_key_picks_a_palette_colour_or_rgb() {
     let colour = |d: &Driver| d.app.session().project().tracks()[bass].colour.clone();
     d.focus_track("Bass");
     d.tap(Text::InstrumentKey.name());
-    d.frame(Vec::new());
+    d.unfold();
     let auto = Text::TrackColourOf.with("Auto");
     assert!(d.shows(&auto), "the key reads Auto");
     assert!(!d.shows(Text::TrackColour.name()), "its window shut");
@@ -68,7 +68,7 @@ fn the_colour_key_picks_a_palette_colour_or_rgb() {
     let mut again = Driver::with(project, vec2(1440.0, 900.0));
     again.focus_track("Bass");
     again.tap(Text::InstrumentKey.name());
-    again.frame(Vec::new());
+    again.unfold();
     assert!(again.shows(&Text::TrackColourOf.with("#33cc99")));
 
     // Escape shuts the window, not the panel, with no change.
@@ -105,7 +105,7 @@ fn an_own_colour_is_dragged_or_typed() {
     let bass = d.track("Bass");
     d.focus_track("Bass");
     d.tap(Text::InstrumentKey.name());
-    d.frame(Vec::new());
+    d.unfold();
     d.tap(&Text::TrackColourOf.with("Auto"));
     d.frame(Vec::new());
     d.tap("RGB");
@@ -149,7 +149,7 @@ fn the_colour_window_fits_the_screen() {
         let mut d = Driver::sized(size);
         d.focus_track("Bass");
         d.tap(Text::InstrumentKey.name());
-        d.frame(Vec::new());
+        d.unfold();
         let key = Text::TrackColourOf.with("Auto");
         d.bring(&key);
         d.tap(&key);
@@ -254,7 +254,7 @@ fn track_edits_persist_and_undo_restores_the_exact_lane() {
     let mut d = Driver::sized(window);
     d.focus_track("Bass");
     d.tap(Text::InstrumentKey.name());
-    d.frame(Vec::new());
+    d.unfold();
     let field = Text::TrackName.name();
     assert_eq!(d.node(field).value(), Some("Bass"));
     d.tap(field);
@@ -448,6 +448,7 @@ fn a_deleted_sampler_track_asks_whether_its_recording_goes_too() {
             d.key("KeyE", Modifiers::NONE);
         } else {
             d.tap(Text::InstrumentKey.name());
+            d.unfold();
         }
         d.frame(Vec::new());
         let before = d.app.session().project().clone();
@@ -495,7 +496,7 @@ fn a_recording_another_track_plays_stays_unasked() {
     let mut d = Driver::with(project, vec2(1440.0, 900.0));
     d.focus_track(&name);
     d.tap(Text::InstrumentKey.name());
-    d.frame(Vec::new());
+    d.unfold();
     d.tap(Text::DeleteTrack.name());
     d.frame(Vec::new());
     assert!(d.shows(Text::ConfirmDelete.name()));

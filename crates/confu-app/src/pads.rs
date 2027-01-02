@@ -79,6 +79,14 @@ impl Grid {
         Self::with(bar, room, (left - room.left()) / n - SPACE)
     }
 
+    /// The same with no keys beside the pads, which take all the width.
+    pub fn whole(middle: Rect) -> Self {
+        let Self { bar, tray, .. } = Self::of(middle);
+        let room = tray.with_min_x(bar.left());
+        let n = COLUMNS as f32;
+        Self::with(bar, room, (room.width() + SPACE) / n - SPACE)
+    }
+
     /// The pads, `wide` each, and at their right the tray, in `room`.
     fn with(bar: Rect, room: Rect, wide: f32) -> Self {
         let size = vec2(

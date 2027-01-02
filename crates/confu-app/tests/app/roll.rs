@@ -308,6 +308,31 @@ fn roll_piano_plays_two_fingers_and_its_octaves_turn() {
     assert!(matches!(d.sent().as_slice(), [(_, true, p, _)] if (p - low - 1.0).abs() < 1e-6));
 }
 
+/// By tracks the keys are the tracks' own, as wide as the room for the notes'
+/// two octaves and their octave keys leaves them.
+#[test]
+fn roll_piano_of_the_tracks_fills_the_width() {
+    let mut d = Driver::new();
+    d.focus_track("Kick");
+    d.tap(Text::ShowRoll.name());
+    d.frame(Vec::new());
+    let notes = rect(&d, Text::RollNotes.name());
+    let mut all: Vec<Rect> = (d.nodes.iter())
+        .filter_map(|(_, n)| d.name(n).filter(|n| n.starts_with("Piano ")))
+        .filter(|n| n != Text::ShowRoll.name())
+        .map(|n| rect(&d, &n))
+        .collect();
+    let tracks = d.app.session().project().tracks();
+    let drums = tracks
+        .iter()
+        .filter(|t| matches!(t.kind, TrackKind::Drum { .. }));
+    assert_eq!(all.len(), drums.count(), "a key a drum");
+    all.sort_by(|a, b| a.right().total_cmp(&b.right()));
+    let end = all.last().expect("keys").right();
+    assert!((end - notes.right()).abs() < 12.0, "{end} of {notes:?}");
+    assert!(!d.shows(Text::RollUp.name()), "nothing to turn to");
+}
+
 #[test]
 fn roll_velocity_lane_and_the_keyboard_reach_every_note() {
     let mut d = common(&[(2, Step::on_note(0.5, 0)), (3, Step::on_note(0.5, 0))]);
@@ -453,7 +478,7 @@ fn roll_scale_folds_the_rows_and_hides_no_note() {
     let value = Some(ActionData::NumericValue(0.0));
     d.assist(Text::SongScale.name(), Action::SetValue, value);
     d.frame(Vec::new());
-    assert!(!d.enabled(Text::FoldRows.name()));
+    assert!(!d.shows(Text::FoldRows.name()));
     assert!((tall(&d) - open).abs() < 0.5);
 }
 
@@ -472,7 +497,6 @@ fn letter(d: &mut Driver, code: &str, pressed: bool) {
 /// Where the ribbon's parts lie.
 fn ribbon(d: &Driver) -> Vec<Rect> {
     [
-        Text::FoldRows,
         Text::SongKey,
         Text::SongScale,
         Text::LengthShorter,
@@ -501,7 +525,7 @@ fn ribbon_keeps_its_parts_in_place_in_both_views_and_paste_shows_once_it_can() {
 
     // Copy and Clear share Paste's place until there is something to paste.
     assert!(!d.shows(Text::Paste.name()));
-    let (copy, clear) = (roll[7], roll[8]);
+    let (copy, clear) = (roll[6], roll[7]);
     assert!((copy.width() - clear.width()).abs() < 0.5);
     d.tap(Text::Copy.name());
     d.frame(Vec::new());
@@ -518,7 +542,7 @@ fn ribbon_keeps_its_parts_in_place_in_both_views_and_paste_shows_once_it_can() {
     d.tap("A1, step 1");
     d.frame(Vec::new());
     assert!(!d.shows(Text::Steps.name()) && d.shows(Text::StepNote.name()));
-    for (at, text) in [(0, Text::FoldRows), (1, Text::SongKey), (6, Text::Bars)] {
+    for (at, text) in [(0, Text::SongKey), (5, Text::Bars)] {
         assert_eq!(rect(&d, text.name()), before[at]);
     }
 }
@@ -529,7 +553,7 @@ fn roll_scale_folds_the_pads_and_a_hold_puts_it_out() {
     d.tap(Text::ShowSequencer.name());
     d.frame(Vec::new());
     assert!(
-        !d.enabled(Text::FoldRows.name()),
+        !d.shows(Text::FoldRows.name()),
         "steps have no notes to fold"
     );
     d.tap(Text::ChromaticPads.name());

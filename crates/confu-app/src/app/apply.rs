@@ -295,6 +295,7 @@ impl App {
             Action::Back => return self.hands.back(),
             Action::TapTempo => return self.tap_tempo(now_ms, now_ms),
             Action::Transport(input) => return self.roll(input, now_ms),
+            Action::Locate(tick) => self.link.locate(tick, &mut self.out),
             Action::Home => return self.home(now_ms),
             Action::Full => {
                 self.full = true;

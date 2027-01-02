@@ -45,7 +45,6 @@ fn instruments_piano_plays_preserves_touch_controls() {
     assert_eq!(d.picks(), [0]);
     d.tap(open);
     d.frame(Vec::new());
-    scroll(&mut d);
     d.tap("Sustain Pedal: Up");
     d.frame(Vec::new());
     assert!(d.on("Sustain Pedal: Up"));

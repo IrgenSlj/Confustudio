@@ -61,7 +61,8 @@ impl State {
             led: tokens.colours.led,
             ribbon,
         };
-        let mut lined = self.ends((cx, Shows::Instrument), ui, &look, asks);
+        let mut lined = vec![self.tabs(Shows::Instrument, ui, &look, asks)];
+        lined.extend(column::history(cx, ui, column::ENDS, &look, asks));
         let sounds = Sounds::of(project, block, &cx.settings.presets);
         let any = sounds.any();
         for (at, text, says, by) in [

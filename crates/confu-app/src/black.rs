@@ -169,6 +169,20 @@ pub(crate) fn slot(tray: Rect, from: usize, many: usize) -> Rect {
     Rect::from_x_y_ranges(tray.x_range(), top..=top + many as f32 * tall - LINE)
 }
 
+/// The places of keys that take the whole column over `tray`, each as many
+/// shares of its height as `shares` says, from the top.
+pub(crate) fn shared(tray: Rect, shares: &[usize]) -> Vec<Rect> {
+    let all = shares.iter().sum::<usize>().max(1);
+    let share = (tray.height() + LINE) / all as f32;
+    let mut top = tray.top();
+    let place = |&many: &usize| {
+        let (from, tall) = (top, many as f32 * share);
+        top += tall;
+        Rect::from_x_y_ranges(tray.x_range(), from..=from + tall - LINE)
+    };
+    shares.iter().map(place).collect()
+}
+
 /// A standing key in its `slot`, `first` and `second` on it; and the ring
 /// round it while the keyboard is on it.
 pub(crate) fn standing(

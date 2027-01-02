@@ -1,8 +1,8 @@
 //! The pedals of a chain in a row, in the order the sound goes through
 //! them, and after the last a place to add one. A finger or the wheel
 //! scrolls the row. The ribbon turns to the track's chain, its group's or
-//! the master's, and scrolls three pedals on; the keys beside them act on
-//! the picked one.
+//! the master's, scrolls on by as many pedals as are in sight, and puts
+//! another in the picked one's place or a copy beside it.
 
 use super::*;
 use crate::board;
@@ -17,9 +17,10 @@ use egui::{Align2, Color32, Painter, Pos2, Sense, Shape, Stroke, StrokeKind};
 /// what the group or the return in hand is called.
 const CHAINS: [(f32, f32); 3] = [(214.6, 70.7), (285.3, 70.7), (356.0, 79.8)];
 const OWN: (f32, f32) = (435.8, 98.1);
-/// Pedals a key of the ribbon scrolls on, and the least such keys.
-const THREE: usize = 3;
-const LEAVES: usize = 3;
+/// What is done with the picked pedal, and the keys that scroll the row.
+const ACTS: [(f32, f32); 2] = [(533.9, 68.0), (601.9, 53.6)];
+const BACK: (f32, f32) = (655.5, 40.0);
+const ON: (f32, f32) = (695.5, 40.0);
 /// Between two pedals; the line round the picked one, and the dashes round
 /// the place for one.
 const GAP: f32 = 6.7;
@@ -57,6 +58,12 @@ impl Row {
         Self { room, u, step }
     }
 
+    /// How many pedals are in sight, whole.
+    fn fits(&self) -> usize {
+        // A hair of the last may lie under the edge.
+        (((self.room.width() + GAP) / self.step + 0.02) as usize).max(1)
+    }
+
     /// How far to scroll from `scroll` so that all of the `at`th shows.
     fn brings(&self, at: usize, scroll: f32) -> f32 {
         let left = at as f32 * self.step;
@@ -77,7 +84,7 @@ impl Row {
         if most > 0.0 && scroll >= most - 1.0 {
             return last;
         }
-        ((scroll / self.step + 0.5) as usize / THREE).min(last)
+        ((scroll / self.step + 0.5) as usize / self.fits()).min(last)
     }
 }
 
@@ -155,9 +162,14 @@ impl State {
             self.turned = picked;
             let of = |place: &Place<'_>| matches!(place, Place::Pedal(p) if Some(p.id) == picked);
             let at = places.iter().position(of).unwrap_or(0);
-            self.row.to(row.brings(at, self.row.scrolled()));
+            let mut to = self.row.scrolled();
+            // The place for one more stays in sight behind the last.
+            if matches!(places.get(at + 1), Some(Place::Add)) {
+                to = row.brings(at + 1, to);
+            }
+            self.row.to(row.brings(at, to));
         }
-        let leaves = places.len().div_ceil(THREE);
+        let leaves = places.len().div_ceil(row.fits());
         if !self.named(cx, ui, grid.bar, asks) {
             self.chains(
                 cx,
@@ -175,7 +187,6 @@ impl State {
                 self.pedals(cx, ui, &row, (&board, &places), asks);
             }
         }
-        self.pedal_keys(cx, ui, grid.tray, &board, asks);
     }
 
     /// The ribbon.
@@ -193,7 +204,9 @@ impl State {
             led: tokens.colours.led,
             ribbon,
         };
-        let mut lined = self.ends((cx, Shows::Effects), ui, &look, asks);
+        let mut lined = vec![self.tabs(Shows::Effects, ui, &look, asks)];
+        lined.extend(self.acts(cx, ui, board, &look, asks));
+        lined.extend(column::history(cx, ui, column::ENDS, &look, asks));
         let topology = cx.session.project().topology();
         let track = Focus::of(cx.session).map(|focus| focus.track);
         let group = match board.chain {
@@ -241,19 +254,23 @@ impl State {
             }
             lined.push(rect);
         }
-        let keys = leaves.max(LEAVES);
+        // All in sight needs no key to scroll.
         let shown = row.leaf(self.row.scrolled(), (count, leaves));
-        let wide = ROOM.1 / keys as f32;
-        for leaf in 0..keys {
-            let rect = column::part(ribbon, (ROOM.0 + leaf as f32 * wide, wide));
-            let words = format!("{}\u{2013}{}", leaf * THREE + 1, (leaf + 1) * THREE);
-            let (enabled, on) = (leaf < leaves, leaf == shown && self.list.is_none());
-            let at = (rect, Id::unique(("bay leaf", leaf)));
-            let r = black::switch(ui, at, (Text::ShowPads, &words), (enabled, on), &look);
+        let (back, on) = (shown.checked_sub(1), Some(shown + 1));
+        for (at, says, leaf) in [(BACK, "\u{2039}", back), (ON, "\u{203a}", on)] {
+            if leaves < 2 {
+                break;
+            }
+            let leaf = leaf.filter(|&leaf| leaf < leaves);
+            let rect = column::part(ribbon, at);
+            let at = (rect, Id::unique(("bay leaf", says)));
+            let r = black::key(ui, at, (Text::ShowPads, says), leaf.is_some(), &look);
+            let first = leaf.unwrap_or(shown) * row.fits();
+            let words = format!("{}\u{2013}{}", first + 1, first + row.fits());
             let label = Text::ShowPads.with(&words);
-            r.widget_info(|| WidgetInfo::selected(Role::Button, enabled, on, &label));
-            if enabled && r.clicked() {
-                self.row.to((leaf * THREE) as f32 * row.step);
+            r.widget_info(|| WidgetInfo::labeled(Role::Button, leaf.is_some(), &label));
+            if let Some(leaf) = leaf.filter(|_| r.clicked()) {
+                self.row.to((leaf * row.fits()) as f32 * row.step);
                 self.list = None;
             }
             lined.push(rect);
@@ -467,123 +484,48 @@ impl State {
         self.list = None;
     }
 
-    /// The column beside them.
-    fn pedal_keys(&mut self, cx: &Cx, ui: &Ui, tray: Rect, board: &Board<'_>, asks: &mut Asks) {
-        let (project, tokens) = (cx.session.project(), cx.tokens);
-        let free = self.list.is_none();
-        let at = board.at();
-        let pedal = at.map(|at| &board.pedals[at]);
-        let name = pedal.map_or_else(
-            || Text::Effect.name().to_owned(),
-            |p| pedal::called(project.topology(), p),
-        );
-        let count = board.pedals.len();
-        // In a return there is only one pedal, and it stays while it does.
-        let inserts = free && at.is_some() && !board.is_return();
-        let key = |at, text: Text, words, enabled| column::Key {
-            at,
-            text,
-            label: text.name().to_owned(),
-            words: (words, None),
-            enabled,
-            on: None,
-            asks: false,
+    /// What is done with the picked one, on the ribbon: another in its
+    /// place, or a copy beside it. The pedal itself has the rest: its grip,
+    /// its cross and its switch. While a list lies on the pads, the way back.
+    /// The places of the keys on show.
+    fn acts(
+        &mut self,
+        cx: &Cx,
+        ui: &Ui,
+        board: &Board<'_>,
+        look: &Look<'_>,
+        asks: &mut Asks,
+    ) -> Vec<Rect> {
+        let mut shown = Vec::with_capacity(2);
+        let mut key = |end: usize, text: Text, words: &str| {
+            let rect = column::part(look.ribbon, ACTS[end]);
+            shown.push(rect);
+            let at = (rect, Id::unique("bay").with(text));
+            black::key(ui, at, (text, words), true, look).clicked()
         };
-        let swaps = matches!(self.list, Some(List::Swap(_)));
-        let replace = column::Key {
-            on: Some(swaps),
-            ..key(
-                (0, 1),
-                Text::SwapPedal,
-                "REPLACE",
-                swaps || (free && at.is_some()),
-            )
+        if self.list.is_some() {
+            if key(0, Text::Cancel, "CANCEL") {
+                self.list = None;
+            }
+            return shown;
+        }
+        let Some(at) = board.at() else {
+            return shown;
         };
-        if column::key(ui, tray, &replace, tokens) {
-            self.list = pedal.filter(|_| !swaps).map(|p| List::Swap(p.id));
+        let pedal = &board.pedals[at];
+        if key(0, Text::SwapPedal, "REPLACE") {
+            self.list = Some(List::Swap(pedal.id));
         }
-        let mut edit = None;
-        let copy = key((1, 1), Text::CopyPedal, "COPY", inserts && board.room);
-        if column::key(ui, tray, &copy, tokens)
-            && let Some((at, id)) = at.zip(project.fresh_ids().next())
-        {
-            edit = Some((
-                copied(project, (board.chain, at + 1), &board.pedals[at], id),
-                id,
-            ));
-        }
-        let back = inserts && at.is_some_and(|at| at > 0);
-        let on = inserts && at.is_some_and(|at| at + 1 < count);
-        for (slot, text, words, enabled, by) in [
-            (2, Text::MoveEarlier, "\u{2039} MOVE", back, -1),
-            (3, Text::MoveLater, "MOVE \u{203a}", on, 1),
-        ] {
-            if column::key(ui, tray, &key((slot, 1), text, words, enabled), tokens)
-                && let Some((at, pedal)) = at.zip(pedal)
-            {
-                let to = TopologyEdit::MoveBlock {
-                    block: pedal.id,
-                    chain: board.chain,
-                    index: at.saturating_add_signed(by),
-                };
-                edit = Some((Command::Topology(to), pedal.id));
-                self.turned = None;
+        // In a return there is only one pedal.
+        if board.room && !board.is_return() && key(1, Text::CopyPedal, "COPY") {
+            let project = cx.session.project();
+            if let Some(id) = project.fresh_ids().next() {
+                let copy = copied(project, (board.chain, at + 1), pedal, id);
+                asks.actions.push(Action::Edit(copy));
+                asks.actions.push(Action::Select(Select::Block(id)));
             }
         }
-        let adds = self.list == Some(List::Pedals);
-        let add = column::Key {
-            on: Some(adds),
-            ..key(
-                (4, 2),
-                Text::AddEffect,
-                "ADD EFFECT",
-                adds || (free && board.room),
-            )
-        };
-        if column::key(ui, tray, &add, tokens) {
-            self.list = (!adds).then_some(List::Pedals);
-        }
-        let plays = pedal.is_some_and(|pedal| !pedal.bypass);
-        let switch = column::Key {
-            label: Text::OnSaid.with(&name),
-            on: Some(plays && free),
-            ..key((6, 1), Text::OnSaid, "ON", free && at.is_some())
-        };
-        if column::key(ui, tray, &switch, tokens)
-            && let Some(pedal) = pedal
-        {
-            let switch = TopologyEdit::SetBypass {
-                block: pedal.id,
-                bypass: plays,
-            };
-            edit = Some((Command::Topology(switch), pedal.id));
-        }
-        let asked = pedal.is_some_and(|pedal| self.asking.asks(Named::Pedal(pedal.id)));
-        let words = if asked { "CONFIRM" } else { "REMOVE" };
-        let remove = column::Key {
-            label: if asked {
-                Text::ConfirmDelete.name().to_owned()
-            } else {
-                Text::RemoveSaid.with(&name)
-            },
-            asks: asked,
-            ..key((7, 1), Text::RemoveSaid, words, inserts)
-        };
-        if column::key(ui, tray, &remove, tokens)
-            && let Some((at, pedal)) = at.zip(pedal)
-            && self.asking.press(ui, Named::Pedal(pedal.id))
-        {
-            // The next one is picked, or the last one left.
-            let next = (board.pedals.get(at + 1)).or(at.checked_sub(1).map(|at| &board.pedals[at]));
-            let remove = Command::Topology(TopologyEdit::RemoveBlock(pedal.id));
-            asks.actions.push(Action::Edit(remove));
-            let next = next.map(|pedal| Action::Select(Select::Block(pedal.id)));
-            asks.actions.extend(next);
-        }
-        if let Some((edit, pick)) = edit {
-            asks.actions.push(Action::Edit(edit));
-            asks.actions.push(Action::Select(Select::Block(pick)));
-        }
+        shown
     }
 }
 

@@ -89,11 +89,8 @@ fn a_groups_pads_play_together_and_as_hard_as_the_keys_say() {
     let pads = d.pads();
     d.tap(Text::ChromaticPads.name());
     d.frame(Vec::new());
-    for idle in [
-        Text::Chords.name(),
-        Text::KitUp.name(),
-        Text::KitDown.name(),
-    ] {
+    assert!(!d.shows(Text::Chords.name()), "drums make no chords");
+    for idle in [Text::KitUp.name(), Text::KitDown.name()] {
         assert!(!d.enabled(idle), "{idle}");
     }
     d.tap(Text::VelocityKey.name());
@@ -167,7 +164,7 @@ fn seq_kit_on_one_track_the_picker_adds_a_kit_the_pads_play() {
         }
         assert_eq!(d.app.session().selection().track(), Some(track.seq));
         assert!(d.enabled(Text::ChromaticPads.name()));
-        assert!(!d.enabled(Text::Chords.name()), "drums make no chords");
+        assert!(!d.shows(Text::Chords.name()), "drums make no chords");
         let pads = d.pads();
         d.tap(Text::ChromaticPads.name());
         d.frame(Vec::new());

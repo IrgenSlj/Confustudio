@@ -10,6 +10,7 @@ fn open(name: &str, window: Vec2) -> Driver {
     d.focus_track(name);
     d.tap(Text::InstrumentKey.name());
     d.idle(500.0);
+    d.unfold();
     d
 }
 
@@ -35,6 +36,7 @@ fn reset_sound_takes_back_the_knobs_on_show() {
     d.focus_track("Kick");
     d.tap(Text::InstrumentKey.name());
     d.idle(500.0);
+    d.unfold();
     let now = |d: &Driver| ids.map(|id| d.app.session().project().param(block, id));
     let before = now(&d);
     assert_eq!(before, [Some(70.0), Some(250.0)]);
@@ -44,6 +46,31 @@ fn reset_sound_takes_back_the_knobs_on_show() {
     assert!(d.node(Text::ResetSound.name()).is_disabled());
     d.key("KeyZ", Modifiers::COMMAND);
     assert_eq!(now(&d), before);
+}
+
+/// The actions are folded under their heading till a tap on it, and a second
+/// tap folds them again.
+#[test]
+fn the_actions_fold_under_their_heading() {
+    let mut d = Driver::sized(vec2(1440.0, 900.0));
+    d.focus_track("Kick");
+    d.tap(Text::InstrumentKey.name());
+    d.idle(500.0);
+    let heading = Text::ShowTrackActions.name();
+    for text in [
+        Text::ReplaceInstrument,
+        Text::ExportTrack,
+        Text::DeleteTrack,
+    ] {
+        assert!(!d.shows(text.name()), "{text:?}");
+    }
+    d.tap(heading);
+    d.idle(50.0);
+    assert!(d.shows(Text::DeleteTrack.name()));
+    assert_eq!(d.node(heading).is_expanded(), Some(true));
+    d.tap(heading);
+    d.idle(50.0);
+    assert!(!d.shows(Text::DeleteTrack.name()));
 }
 
 /// The block stands at the panel's foot while the rest leaves room, under
@@ -63,13 +90,19 @@ fn the_actions_stand_at_the_panels_foot() {
 /// to type over, and a delete that was asked where nobody saw it.
 #[test]
 fn a_key_command_brings_the_actions_in_sight() {
-    let mut d = open("Bass", vec2(844.0, 390.0));
+    let mut d = Driver::sized(vec2(844.0, 390.0));
+    d.focus_track("Bass");
+    d.tap(Text::InstrumentKey.name());
+    d.idle(500.0);
     let seen = |d: &Driver, name: &str| {
         let (panel, at) = (edge(d, Text::InstrumentPanel.name()), edge(d, name));
         at.0 >= panel.0 && at.1 <= panel.1
     };
-    let delete = Text::DeleteTrack.name();
-    assert!(!seen(&d, delete), "the face is higher than the panel");
+    assert!(!d.shows(Text::DeleteTrack.name()), "folded");
+    assert!(
+        !seen(&d, Text::ShowTrackActions.name()),
+        "the face is higher than the panel"
+    );
     let count = d.app.session().project().tracks().len();
     d.key("Delete", Modifiers::NONE);
     d.frame(Vec::new());
@@ -84,6 +117,9 @@ fn tab_brings_the_actions_in_sight() {
     let mut d = open("Bass", vec2(844.0, 390.0));
     let name = Text::ExportTrack.name();
     let below = |d: &Driver| edge(d, name).1 - edge(d, Text::InstrumentPanel.name()).1;
+    let panel = d.centre(Text::InstrumentPanel.name());
+    d.wheel(panel, vec2(0.0, 2000.0));
+    d.idle(500.0);
     assert!(below(&d) > 0.0);
     d.bring(name);
     assert_eq!(d.focused().as_deref(), Some(name));
@@ -123,14 +159,20 @@ fn file(sounds: &[(&str, f64)]) -> String {
 fn presets_go_out_and_come_in_and_ask_about_a_name_twice() {
     let mut d = open("Kick", vec2(1440.0, 900.0));
     let export = Text::ExportPresets.name();
-    assert!(d.node(export).is_disabled(), "none to save yet");
+    let list = Text::SoundPreset.with("Kick");
+    d.tap(&list);
+    d.idle(50.0);
+    assert!(!d.shows(export), "none to save yet");
+    d.bring(Text::ImportPresets.name());
     d.tap(Text::ImportPresets.name());
     assert_eq!(d.app.asks(), Some(Ask::LoadPresets));
     let mine = file(&[("Dub", 0.25), ("Tail", 0.5), ("Wide", 0.75)]);
     d.app.import_presets(&mine).expect("a file of presets");
     d.idle(50.0);
     assert!(!d.shows(Text::PresetBoth.name()), "nothing to ask");
-    assert!(!d.node(export).is_disabled());
+    d.tap(&list);
+    d.idle(50.0);
+    d.bring(export);
     d.tap(export);
     assert_eq!(d.app.asks(), Some(Ask::SavePresets));
 

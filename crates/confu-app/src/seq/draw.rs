@@ -38,7 +38,7 @@ pub(super) fn show(ui: &mut Ui, middle: Rect, cx: &Cx, state: &mut State, asks: 
     state.faces.fit(grid.pads[0].size());
     let light = light(focus.track, tokens);
     let on = (kit.as_ref(), kit::ready(session));
-    functions::show(ui, &grid, (&focus, bar), on, modes, tokens, asks);
+    functions::show(ui, &grid, &focus, on, modes, tokens, asks);
     if let Some(held) = cx.scene {
         scenes(ui, &grid, (cx, held), light, state, asks);
         return;

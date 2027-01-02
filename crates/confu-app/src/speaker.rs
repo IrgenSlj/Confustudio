@@ -1,6 +1,6 @@
 //! One dot display (D4). A message scrolls across it once, 24
-//! columns a second; while it idles, its lines follow in
-//! turn, a short rest after each. Greetings come from a [`Deck`], dealt at
+//! columns a second; while it idles, its lines come in turn, each after half
+//! a minute of quiet. Greetings come from a [`Deck`], dealt at
 //! random. A press sliding
 //! along it steps the edit history. Each kick the engine plays sends a
 //! ring of light out across it and swells the grille for a moment. With
@@ -14,10 +14,8 @@ use confu_widgets::tokens::Motion;
 
 /// Columns a second a line scrolls by.
 pub const SPEED: f64 = 24.0;
-/// The rest after a message before the idle lines take over, and after an
-/// idle line before the next, in milliseconds.
-const AFTER_MESSAGE_MS: f64 = 500.0;
-const AFTER_IDLE_MS: f64 = 360.0;
+/// The quiet after a line before the next idle one, in milliseconds.
+const QUIET_MS: f64 = 30_000.0;
 /// How far a press slides for one step of the history, in the window's
 /// pixels, whatever the zoom; and how much more sideways than up or down
 /// it must go to count as a slide.
@@ -111,12 +109,7 @@ impl Speaker {
         let line = self.line.take().filter(|_| showing);
         if let Some(line) = line {
             let line = self.line(&line.text, now, line.idle);
-            let rest = if line.idle {
-                AFTER_IDLE_MS
-            } else {
-                AFTER_MESSAGE_MS
-            };
-            self.resume = Some(now + self.across_ms(&line) + rest);
+            self.resume = Some(now + self.across_ms(&line) + QUIET_MS);
             self.line = Some(line);
         }
     }
@@ -163,7 +156,7 @@ impl Speaker {
     /// in turn, and the idle lines wait for it to finish.
     pub fn say(&mut self, text: &str, now: f64) {
         let line = self.line(text, now, false);
-        self.resume = Some(now + self.across_ms(&line) + AFTER_MESSAGE_MS);
+        self.resume = Some(now + self.across_ms(&line) + QUIET_MS);
         self.line = Some(line);
     }
 
@@ -184,7 +177,7 @@ impl Speaker {
         let text = lines[self.next % lines.len()].name();
         self.next += 1;
         let line = self.line(text, now, true);
-        self.resume = Some(now + self.across_ms(&line) + AFTER_IDLE_MS);
+        self.resume = Some(now + self.across_ms(&line) + QUIET_MS);
         self.line = Some(line);
     }
 
@@ -483,7 +476,7 @@ mod tests {
             "nothing until it ends"
         );
         assert_eq!((s.shows(4000.0), s.status(4000.0)), (None, None));
-        assert_eq!(s.wake(4000.0), Some(500.0), "then the rest");
+        assert_eq!(s.wake(4000.0), Some(30_000.0), "then a long rest");
         // Words go together while they fit, a word too long is cut.
         let pieces = |s: &Speaker, at: f64, n: usize| -> Vec<Vec<u8>> {
             (0..n)
@@ -552,12 +545,13 @@ mod tests {
         assert_eq!(s.status(0.0), None, "an idle line is not read out");
         s.say("Stop 120", 100.0);
         let gone = 100.0 + (78.0 + 47.0) * 1000.0 / 24.0;
-        assert!((s.wake(gone).expect("it waits") - 500.0).abs() < 1e-9);
-        s.tick(gone + 499.0, Some(&IDLE));
-        assert_eq!(s.shows(gone + 499.0), None, "resting");
-        s.tick(gone + 500.0, Some(&IDLE));
-        assert_eq!(s.status(gone + 500.0), None);
-        let second = s.shows(gone + 500.0).expect("the next idle line");
+        assert!((s.wake(gone).expect("it waits") - QUIET_MS).abs() < 1e-9);
+        let next = gone + QUIET_MS;
+        s.tick(next - 1.0, Some(&IDLE));
+        assert_eq!(s.shows(next - 1.0), None, "resting");
+        s.tick(next, Some(&IDLE));
+        assert_eq!(s.status(next), None);
+        let second = s.shows(next).expect("the next idle line");
         assert_eq!(second.0, Font::built_in().unwrap().columns(IDLE[1].name()));
     }
 

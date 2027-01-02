@@ -1,11 +1,15 @@
 //! The whole song on the screen, a block a section as long as it lasts, in
-//! its pattern's colour, and the playhead over it.
+//! its pattern's colour, and the needle over it. A touch picks a part, a
+//! drag takes it to another place, and a tap on the picked one puts the
+//! needle there.
 
 use egui::epaint::StrokeKind;
-use egui::{Color32, FontFamily, Stroke, vec2};
+use egui::{Color32, FontFamily, Pos2, Response, Stroke, Vec2, vec2};
 
 use super::*;
+use crate::pull;
 use crate::seq::lit_ink;
+use crate::tile::RESTS;
 
 /// The least bars a line shows, the most lines there are, and the lines
 /// that share the height at least.
@@ -22,13 +26,13 @@ const BLOCK: CornerRadius = CornerRadius {
     sw: 3,
     se: 9,
 };
-/// How strong its colour is while it does not play.
-const REST: f32 = 0.86;
 /// A name's size and a length's, and their inset.
 const NAME: f32 = 12.4;
 const LENGTH: f32 = 10.5;
 const IN: f32 = 6.0;
 const PICK: f32 = 2.0;
+/// How strong the place is that a dragged part would take.
+const PLACE: f32 = 0.3;
 /// The playhead, how far it goes past a block, and its glow.
 const HEAD_WIDE: f32 = 2.6;
 const PAST: f32 = 3.9;
@@ -80,6 +84,36 @@ fn blocks(rows: &[Row], room: Rect) -> (Vec<Block>, egui::Vec2) {
     (out, unit)
 }
 
+/// How many bars on in the song a finger is that has gone `by`, a bar and a
+/// line of `rows` as large as `unit`.
+fn bars_of(by: Vec2, unit: Vec2, rows: &[Row]) -> f32 {
+    let line = line(rows.iter().map(|r| r.bars).sum());
+    by.x / unit.x + (by.y / unit.y).round() * line as f32
+}
+
+/// Where the part `from` of `rows` goes once it begins `by` bars from where
+/// it did: past each other part of which it has crossed the middle.
+fn lands(rows: &[Row], from: usize, by: f32) -> usize {
+    let before: u32 = rows[..from].iter().map(|r| r.bars).sum();
+    let begins = before as f32 + by;
+    let mut at = 0.0;
+    let others = rows.iter().enumerate().filter(|&(i, _)| i != from);
+    others
+        .take_while(|(_, row)| {
+            let middle = at + row.bars as f32 / 2.0;
+            at += row.bars as f32;
+            middle < begins
+        })
+        .count()
+}
+
+/// The ticks from the start of `song` to the `bar`th bar of its part `at`.
+fn ticks(song: &Song, at: usize, bar: u32) -> f64 {
+    let before: f64 = song.rows[..at].iter().map(|r| r.ticks(song)).sum();
+    let row = &song.rows[at];
+    before + row.ticks(song) * f64::from(bar) / f64::from(row.bars.max(1))
+}
+
 /// As many letters of `words` as fit in `wide`, none if that says nothing.
 fn cut(words: &str, letter: f32, wide: f32) -> String {
     let fit = (wide / letter).floor().max(0.0) as usize;
@@ -114,13 +148,15 @@ fn bar(song: &Song, row: &Row) -> f64 {
 }
 
 impl State {
-    /// Draws the song in `room`. A tap on a section shows it on the pads.
+    /// Draws the song in `room`. A touch on a part picks it, here and on the
+    /// pads; a drag takes it along, and the others make room.
     pub fn screen(
         &mut self,
         ui: &mut Ui,
         room: Rect,
         (session, engine): (&Session, Option<&Status>),
         tokens: &Tokens,
+        asks: &mut Asks,
     ) {
         let project = session.project();
         let Some(song) = project.song(session.selection().song()) else {
@@ -137,7 +173,7 @@ impl State {
         ];
         crate::picture::fact(ui, head, "context", &facts, colour(c.led));
         let map = map.with_min_y(map.top() + 6.0);
-        let r = ui.interact(map, Id::unique("song map"), Sense::CLICK);
+        let r = ui.interact(map, Id::unique("song map"), Sense::click_and_drag());
         r.widget_info(|| WidgetInfo::labeled(Role::Image, true, Text::SongMap.name()));
         let painter = ui.painter();
         if rows.is_empty() {
@@ -146,23 +182,42 @@ impl State {
             painter.text(at, align, Text::SongEmpty.name(), font, colour(c.grey_400));
             return;
         }
-        let (blocks, unit) = blocks(rows, map);
+        let (still, unit) = blocks(rows, map);
         let plays = Now::of(session, engine).section;
         let plays = plays.filter(|_| session.cue().song == song.id);
+        // At rest the needle shows where the song would start.
+        let needle = plays.or_else(|| {
+            let (cue, at) = (
+                session.cue(),
+                engine.filter(|s| s.flags & status::PLAYING == 0)?,
+            );
+            cue.section(project, at.ticks)
+                .filter(|_| cue.song == song.id)
+        });
+        let drag = self.touch(ui, &r, (session, song), (&still, unit), asks);
+        // While a part is dragged the song shows as it would be.
+        let to = drag.map(|by| lands(rows, self.row, bars_of(by, unit, rows)));
+        // Where each part was that shows at each place now.
+        let mut order: Vec<usize> = (0..rows.len()).collect();
+        if let Some(to) = to {
+            let from = order.remove(self.row);
+            order.insert(to, from);
+        }
+        let shown: Vec<Row> = order.iter().map(|&i| rows[i].clone()).collect();
+        let (blocks, _) = self::blocks(&shown, map);
         let black = c.screen;
         let mono = |size| FontId::new(size, FontFamily::Monospace);
-        for &(i, rect, begins) in &blocks {
+        let part = |(i, rect, begins): Block, strong: f32| {
             let row = &rows[i];
             let hue = hues::pattern(index(project, row.pattern).unwrap_or(0), tokens);
-            let on = plays.is_some_and(|(at, _)| at == i);
-            let fill = crate::seq::mix(black, hue, if on { 1.0 } else { REST });
+            let fill = crate::seq::mix(black, hue, strong);
             painter.rect_filled(rect, BLOCK, colour(fill));
             if i == self.row {
                 let line = Stroke::new(PICK, colour(c.milk_50));
                 painter.rect_stroke(rect, BLOCK, line, StrokeKind::Inside);
             }
             if !begins {
-                continue;
+                return;
             }
             let ink = colour(lit_ink(fill, tokens));
             let name = project.pattern(row.pattern).map_or("", |p| &p.name);
@@ -178,9 +233,20 @@ impl State {
             write(name, NAME, inner.left_top(), Align2::LEFT_TOP);
             let length = row.bars.to_string();
             write(&length, LENGTH, inner.left_bottom(), Align2::LEFT_BOTTOM);
+        };
+        let strong = |i: usize| match plays {
+            Some((at, _)) if at == i => 1.0,
+            _ => RESTS,
+        };
+        for &(place, rect, begins) in &blocks {
+            let i = order[place];
+            let held = to.is_some() && i == self.row;
+            let strong = if held { PLACE } else { strong(i) };
+            part((i, rect, begins && !held), strong);
         }
-        if let Some((at, since)) = plays {
-            let before: u32 = rows[..at].iter().map(|r| r.bars).sum();
+        if let Some((at, since)) = needle {
+            let place = order.iter().position(|&i| i == at).unwrap_or(at);
+            let before: u32 = shown[..place].iter().map(|r| r.bars).sum();
             let bars = f64::from(before) + since / bar(song, &rows[at]);
             let line = f64::from(line(all));
             let x = map.left() + (bars % line) as f32 * unit.x;
@@ -194,14 +260,80 @@ impl State {
             }
             painter.rect_filled(over(HEAD_WIDE), 1.0, Color32::WHITE);
         }
-        let tapped = r.interact_pointer_pos().filter(|_| r.clicked());
+        // The dragged one lies under the finger, over all else.
+        if let Some(by) = drag {
+            for &(i, rect, begins) in still.iter().filter(|b| b.0 == self.row) {
+                part((i, rect.translate(by), begins), strong(i));
+            }
+        }
+    }
+
+    /// What a finger does on the map `r`, whose parts lie in `blocks`, a bar
+    /// and a line as large as `unit`: how far it has dragged the picked part.
+    fn touch(
+        &mut self,
+        ui: &Ui,
+        r: &Response,
+        (session, song): (&Session, &Song),
+        (blocks, unit): (&[Block], Vec2),
+        asks: &mut Asks,
+    ) -> Option<Vec2> {
         // The space beside a block counts as its own.
         let near = |rect: Rect, at| rect.expand2(vec2(GAP, UNDER) / 2.0).contains(at);
+        let under = |at: Pos2| blocks.iter().find(|(_, rect, _)| near(*rect, at));
+        let pull = pull::of(ui, r);
+        if let Some(pull) = pull.filter(|p| p.began) {
+            let on = under(pull.at - pull.gone).map(|b| b.0);
+            self.hold = on.map(|row| (row, row == self.row));
+            if let Some(row) = on {
+                self.turn_to(Shows::Song);
+                self.pick(row);
+            }
+        }
+        let tapped = r.interact_pointer_pos().filter(|_| r.clicked());
         if let Some(at) = tapped
-            && let Some(&(row, ..)) = blocks.iter().find(|(_, rect, _)| near(*rect, at))
+            && let Some(&(row, rect, _)) = under(at)
         {
+            let held = self.hold.take().filter(|h| h.0 == row);
+            let again = held.map_or(row == self.row, |h| h.1);
             self.turn_to(Shows::Song);
             self.pick(row);
+            if again {
+                let first = blocks.iter().filter(|b| b.0 == row);
+                // The bars of it on the lines above.
+                let above: f32 = first
+                    .take_while(|b| b.1 != rect)
+                    .map(|b| ((b.1.width() + GAP) / unit.x).round())
+                    .sum();
+                let bar = above + ((at.x - rect.left()) / unit.x).max(0.0).floor();
+                let bar = (bar as u32).min(song.rows[row].bars.saturating_sub(1));
+                let cue = Cue {
+                    song: song.id,
+                    song_mode: true,
+                    ..session.cue()
+                };
+                if cue != session.cue() {
+                    asks.actions.push(Action::Cue(cue));
+                }
+                asks.actions.push(Action::Locate(ticks(song, row, bar)));
+            }
+            return None;
+        }
+        let pull = pull.filter(|p| p.slides && self.hold.is_some_and(|h| h.0 == self.row))?;
+        match pull.state {
+            pull::State::Held => Some(pull.gone),
+            pull::State::Cancelled => None,
+            pull::State::Dropped => {
+                let to = lands(&song.rows, self.row, bars_of(pull.gone, unit, &song.rows));
+                if to != self.row {
+                    let mut rows = song.rows.clone();
+                    let row = rows.remove(self.row);
+                    rows.insert(to, row);
+                    set_rows(song, rows, asks);
+                    self.pick(to);
+                }
+                None
+            }
         }
     }
 
@@ -256,6 +388,28 @@ mod tests {
             assert_eq!(begun, bars.len(), "each is named once");
             assert!(unit.y >= 60.0, "{all} bars: lines of {}", unit.y);
         }
+    }
+
+    /// A part lands past each other part of which it has crossed the middle,
+    /// and stays where it is under a finger that barely moved.
+    #[test]
+    fn a_dragged_part_lands_where_it_crossed_the_middle() {
+        let rows = rows(&[4, 8, 2, 16]);
+        for (from, by, to) in [
+            (1, 0.0, 1),
+            (1, 0.9, 1),
+            (1, 1.5, 2),
+            (1, 9.0, 2),
+            (1, 11.0, 3),
+            (1, -1.5, 1),
+            (1, -2.5, 0),
+            (0, 99.0, 3),
+            (3, -99.0, 0),
+        ] {
+            assert_eq!(lands(&rows, from, by), to, "{from} by {by}");
+        }
+        let unit = vec2(10.0, 50.0);
+        assert_eq!(bars_of(vec2(-20.0, 60.0), unit, &rows), 14.0, "a line on");
     }
 
     #[test]

@@ -82,7 +82,7 @@ impl Consoles<'_> {
             let body = screen::body(chassis.glass(), display);
             if about.song {
                 let from = (session, glass.engine.as_ref());
-                middle.views.project.screen(ui, body, from, tokens);
+                middle.views.project.screen(ui, body, from, tokens, asks);
             } else if let Some(chain) = about.chain {
                 bay::way::show(ui, body, (&middle.cx, chain), asks);
             } else {

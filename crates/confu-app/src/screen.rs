@@ -101,6 +101,9 @@ impl Phase {
     }
 }
 
+/// The share of its time from which the engine's load shows.
+const BUSY: f32 = 0.7;
+
 /// The bar and the beat, from one, `ticks` into the song by the engine's
 /// clock.
 pub fn bar_beat(meter: &Meter, ticks: f64) -> (u64, u64) {
@@ -157,7 +160,7 @@ pub fn show(
         set(&format!("{tempo:.0}"))
     });
     let bpm = unit(Text::Bpm, if on { colour(c.led) } else { grey });
-    let load = engine.filter(|_| settings.status).map(|s| {
+    let load = engine.filter(|s| settings.status && busy(ui, s)).map(|s| {
         let strained = s.strained();
         let percent = (s.steady * 100.0).round().clamp(0.0, 999.0);
         let ink = if strained { colour(c.orange_led) } else { ink };
@@ -244,6 +247,19 @@ pub fn show(
         let place = row(display.right() - pattern_wide, pattern_wide);
         edited(ui, place, session, pattern, tokens, actions);
     }
+}
+
+/// Whether the engine's steady load is worth a look: from [`BUSY`], until
+/// it falls well under that.
+fn busy(ui: &Ui, engine: &Status) -> bool {
+    let id = egui::Id::unique("cpu busy");
+    let was = ui.data(|d| d.get_temp::<bool>(id)).unwrap_or(false);
+    let least = if was { BUSY - 0.1 } else { BUSY };
+    let busy = engine.steady >= least;
+    if busy != was {
+        ui.data_mut(|d| d.insert_temp(id, busy));
+    }
+    busy
 }
 
 /// What a screen reader hears at `rect`: `name` and its `value`.

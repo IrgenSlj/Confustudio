@@ -228,6 +228,8 @@ pub enum Action {
     },
     /// A transport key.
     Transport(Input),
+    /// Move the playhead to this tick.
+    Locate(f64),
     /// Undo the newest step.
     Undo,
     /// Redo the newest undone step.

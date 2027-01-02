@@ -183,11 +183,11 @@ fn pattern_d5_an_instruments_page_has_every_control_of_its_panel() {
     }
 }
 
-/// The keys beside the pedals act on the picked one: a copy keeps its
-/// settings, it moves, is switched, is replaced in its place and goes with
-/// a second press. Each is one step to undo.
+/// The ribbon acts on the picked pedal: a copy keeps its settings, and
+/// another takes its place, each one step to undo. A list can be left as it
+/// was, and the pedal's own cross takes it away.
 #[test]
-fn pattern_d5_the_keys_beside_the_pedals_act_on_the_picked_one() {
+fn pattern_d5_the_ribbon_acts_on_the_picked_pedal() {
     let mut d = effects("Bass");
     press(&mut d, Text::AddEffect.name());
     press(&mut d, "Partizan");
@@ -223,26 +223,19 @@ fn pattern_d5_the_keys_beside_the_pedals_act_on_the_picked_one() {
     assert_eq!(chain(&d, "Bass"), now, "one step");
 
     press(&mut d, "Pick BadDog");
-    press(&mut d, Text::MoveEarlier.name());
-    let last = now.len() - 1;
-    now.swap(last, last - 1);
+    press(&mut d, Text::SwapPedal.name());
+    assert!(!d.shows(Text::CopyPedal.name()), "only the way back");
+    press(&mut d, Text::Cancel.name());
     assert_eq!(chain(&d, "Bass"), now);
-    press(&mut d, Text::MoveLater.name());
-    now.swap(last, last - 1);
-    assert_eq!(chain(&d, "Bass"), now);
-    press(&mut d, Text::MoveEarlier.name());
-    now.swap(last, last - 1);
-
     press(&mut d, Text::SwapPedal.name());
     press(&mut d, "Ensemble");
-    now[last - 1] = "Ensemble";
+    let last = now.len() - 1;
+    now[last] = "Ensemble";
     assert_eq!(chain(&d, "Bass"), now, "in its place");
     assert_eq!(picked(&d).as_deref(), Some("Ensemble"));
 
     press(&mut d, &Text::RemoveSaid.with("Ensemble"));
-    assert_eq!(chain(&d, "Bass"), now, "it asks first");
-    press(&mut d, Text::ConfirmDelete.name());
-    now.remove(last - 1);
+    now.pop();
     assert_eq!(chain(&d, "Bass"), now);
 }
 
@@ -251,6 +244,7 @@ fn pattern_d5_the_keys_beside_the_pedals_act_on_the_picked_one() {
 /// order, as far as it takes.
 #[test]
 fn pattern_d5_the_screen_shows_the_way_of_the_sound() {
+    let leaf = |n: usize, fits: usize| format!("{}\u{2013}{}", n * fits + 1, (n + 1) * fits);
     let mut d = effects("Bass");
     for pedal in [
         "BadDog",
@@ -274,8 +268,15 @@ fn pattern_d5_the_screen_shows_the_way_of_the_sound() {
     assert!(shows(&d, last) && !shows(&d, first), "the one picked");
     press(&mut d, &Text::PickSaid.with(first));
     assert!(shows(&d, first) && !shows(&d, last));
-    press(&mut d, &Text::ShowPads.with("4\u{2013}6"));
-    assert!(shows(&d, all[3]) && !shows(&d, all[2]));
+    // The arrow turns to the next pedals, as many as there is room for.
+    let seen = |d: &Driver| all.iter().filter(|name| shows(d, name)).count();
+    let fits = (1..all.len()).find(|n| d.shows(&Text::ShowPads.with(&leaf(1, *n))));
+    let fits = fits.expect("a key to the next");
+    assert!(seen(&d) >= fits && !shows(&d, last));
+    press(&mut d, &Text::ShowPads.with(&leaf(1, fits)));
+    assert!(shows(&d, last) && !shows(&d, first));
+    press(&mut d, &Text::ShowPads.with(&leaf(0, fits)));
+    assert!(shows(&d, first) && !shows(&d, last));
 }
 
 /// The row of pedals scrolls sideways under a finger on a pedal's face and
@@ -377,7 +378,12 @@ fn pattern_d5_a_pedal_on_the_pads_has_its_presets_grip_and_remove_key() {
     d.frame(Vec::new());
     assert_eq!(chain(&d, "Bass"), moved[1..]);
 
-    // The pedal itself, and a knob on it.
+    // The pedal itself, and a knob on it, in a row longer than its room.
+    for pedal in ["Delay", "Ensemble"] {
+        press(&mut d, Text::AddEffect.name());
+        press(&mut d, pedal);
+    }
+    press(&mut d, &Text::PickSaid.with(moved[1]));
     let pedal = |d: &Driver| {
         let named = |n: &Node| n.role() == Role::Group && d.name(n).as_deref() == Some(moved[1]);
         let node = d.nodes.iter().find(|(_, n)| named(n));
@@ -416,8 +422,8 @@ fn pattern_d5_the_ribbon_turns_to_the_group_and_the_master() {
     press(&mut d, Text::Master.name());
     let limiter = descriptor("confu.limiter").expect("registered").name;
     press(&mut d, &Text::PickSaid.with(limiter));
-    for key in [Text::SwapPedal, Text::CopyPedal, Text::MoveEarlier] {
-        assert!(!d.enabled(key.name()), "{key:?}");
+    for key in [Text::SwapPedal, Text::CopyPedal] {
+        assert!(!d.shows(key.name()), "{key:?}");
     }
     d.focus_track("Bass");
     press(&mut d, Text::TargetGroup.name());
