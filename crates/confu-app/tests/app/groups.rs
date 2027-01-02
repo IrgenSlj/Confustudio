@@ -141,7 +141,6 @@ fn mixer_group_edits_the_group_folds() {
     assert_eq!(d.node(&key).is_expanded(), Some(true));
 
     press(&mut d, &key);
-    assert_eq!(d.said().as_deref(), Some(Text::GroupShut.name()));
     assert!(!d.shows("Bass") && !d.shows(&fader) && d.shows(&own));
     assert_eq!(d.node(&key).is_expanded(), Some(false));
     assert!(!d.silent(d.track("Bass")));

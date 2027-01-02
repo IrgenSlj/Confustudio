@@ -38,6 +38,7 @@ pub mod link;
 mod locks;
 pub mod look;
 mod menu;
+pub mod messages;
 mod mic;
 pub mod midi;
 pub mod mirror;

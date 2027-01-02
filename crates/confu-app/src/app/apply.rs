@@ -177,10 +177,10 @@ impl App {
             Actor::Client(_) => Text::HeldByClient,
         };
         let said = said.name();
-        if self.speaker.status(now_ms) == Some(said) {
+        if self.messages.status(now_ms) == Some(said) {
             return false;
         }
-        self.speaker.say(said, now_ms);
+        self.messages.say(said, now_ms);
         true
     }
 
@@ -271,7 +271,7 @@ impl App {
     fn device(&mut self, action: Action, now_ms: f64) -> bool {
         match action {
             // Those that always change something.
-            Action::Say(said) => self.speaker.say(&said, now_ms),
+            Action::Say(said) => self.messages.say(&said, now_ms),
             Action::GoOnInLight => self.go_on_in_light(now_ms),
             Action::Dismiss => self.notes.dismiss(),
             Action::LoadTake(player, ask) => {
@@ -318,10 +318,10 @@ impl App {
                 return self.views.wheel.tunes.replace(tunes) != Some(tunes);
             }
             Action::Panels(open) => return self.open(open),
-            Action::Return(send) => return self.open_return(send, now_ms),
-            Action::Master => return self.take_master(now_ms),
+            Action::Return(send) => return self.open_return(send),
+            Action::Master => return self.take_master(),
             Action::MixKey(key) => return self.mix_key(key, now_ms),
-            Action::Fold(strip) => return self.fold(strip, now_ms),
+            Action::Fold(strip) => return self.fold(strip),
             Action::Unpick => return self.strip.unpick(),
             Action::Delete(step) => return self.delete(step, now_ms),
             Action::Remove { target, recordings } => {
@@ -465,23 +465,14 @@ impl App {
                 self.modes.kit = 0;
                 // A kit's steps are those of one pad: its name says which.
                 let hand = self.modes.in_hand(track);
-                let hand = hand.and_then(|pad| kit::name(self.session.project(), track, pad));
-                Some(match hand {
-                    _ if self.modes.chromatic => Text::KeysSaid.name().to_owned(),
-                    Some(pad) => pad,
-                    None => Text::StepsSaid.name().to_owned(),
-                })
+                hand.filter(|_| !self.modes.chromatic)
+                    .and_then(|pad| kit::name(self.session.project(), track, pad))
             }
             // Chords plays on the keys: it turns them on.
             Function::Chords => {
                 self.modes.chords = !self.modes.chords;
                 self.modes.chromatic |= self.modes.chords;
-                let said = if self.modes.chords {
-                    Text::ChordsOn
-                } else {
-                    Text::ChordsOff
-                };
-                Some(said.name().to_owned())
+                None
             }
             Function::Velocity => {
                 self.modes.next_velocity();
@@ -505,17 +496,16 @@ impl App {
         }
         self.out.notes(&live);
         if let Some(said) = said {
-            self.speaker.say(&said, now_ms);
+            self.messages.say(&said, now_ms);
         }
         true
     }
 
     /// Takes the master in hand.
-    fn take_master(&mut self, now_ms: f64) -> bool {
+    fn take_master(&mut self) -> bool {
         self.views.effects.leave();
         let bus = self.session.project().topology().bus;
         self.session.select(Select::Block(bus));
-        self.speaker.say(Text::Master.name(), now_ms);
         true
     }
 
@@ -525,7 +515,7 @@ impl App {
     pub(super) fn mix_key(&mut self, key: StripKey, now_ms: f64) -> bool {
         match key {
             StripKey::Gather => return self.gather(now_ms),
-            StripKey::Group(strip, _) => return self.group_key(strip, now_ms),
+            StripKey::Group(strip, _) => return self.group_key(strip),
             _ => {}
         }
         let topology = self.session.project().topology();
@@ -536,30 +526,22 @@ impl App {
             };
             self.views.effects.leave();
             self.session.select(Select::Block(pedal));
-            let said = Text::SlReturn.with(chains::letter(send));
-            self.speaker.say(&said, now_ms);
             return true;
         }
         if chains::current(&self.session) != Some(confu_song::Chain::Master) {
-            return self.take_master(now_ms);
+            return self.take_master();
         }
         if topology.returns.is_empty() {
             return false;
         }
         self.strip.open = !self.strip.open;
-        let said = if self.strip.open {
-            Text::ReturnsShown
-        } else {
-            Text::ReturnsHidden
-        };
-        self.speaker.say(said.name(), now_ms);
         true
     }
 
     /// Turns the effects rack to the return on `send`: its pedal is
     /// selected, or the pedal list opens while it has none. In the mixer
     /// its fader takes the focus.
-    fn open_return(&mut self, send: usize, now_ms: f64) -> bool {
+    fn open_return(&mut self, send: usize) -> bool {
         self.strip.open = true;
         let project = self.session.project();
         let pedal = (project.topology().return_on(send))
@@ -576,8 +558,6 @@ impl App {
             ..self.views.panels
         };
         self.open(open);
-        let said = Text::SlReturn.with(chains::letter(send));
-        self.speaker.say(&said, now_ms);
         true
     }
 
@@ -594,7 +574,7 @@ impl App {
                 }
                 let asks = self.views.mixer.ask(&self.session);
                 if asks {
-                    self.speaker.say(Text::SlideLeftToUndo.name(), now_ms);
+                    self.messages.say(Text::SlideLeftToUndo.name(), now_ms);
                 }
                 return asks;
             }
@@ -623,7 +603,7 @@ impl App {
         }
         let reset = target == Target::Mix;
         if command.is_none() && !(reset && live) {
-            self.speaker.say(Text::MixFresh.name(), now_ms);
+            self.messages.say(Text::MixFresh.name(), now_ms);
             return true;
         }
         if let Some(command) = command
@@ -634,7 +614,7 @@ impl App {
         if reset {
             self.session.unmute();
             self.silence(None);
-            self.speaker.say(Text::MixReset.name(), now_ms);
+            self.messages.say(Text::MixReset.name(), now_ms);
             return true;
         }
         // The track in hand now, as after any other delete.
@@ -642,7 +622,7 @@ impl App {
         if let Some(track) = self.session.selection().track() {
             self.session.select(Select::Track(track));
         }
-        self.speaker.say(&Text::DeletedSaid.with(name), now_ms);
+        self.messages.say(&Text::DeletedSaid.with(name), now_ms);
         true
     }
 }

@@ -403,10 +403,10 @@ drawn from the design hand-off by the board painter in
   tabs rest centred with 8 pixels of bench around them.
 - The set's order (`product::Set::row`) is one order for tapes and
   devices, and view state: a mixer channel goes with its device's id.
-- The bench draws one gear, on the device nearest the middle, and one
-  speaker talks, the one of the device in hand (`Bench::fronts`). The
-  modules, the rack, the set clock and the loop from GB-1's takes to PL-1
-  are in [Products](PRODUCTS.md), with the recipe every product follows.
+- The bench draws one gear, on the device nearest the middle. Each
+  console's speaker shows its own messages (`messages.rs`). The modules,
+  the rack, the set clock and the loop from GB-1's takes to PL-1 are in
+  [Products](PRODUCTS.md), with the recipe every product follows.
 
 **D6 Semantic layer.** Every inventory control has a role, label and value.
 AccessKit provides it on native; on the web it is our own hidden DOM

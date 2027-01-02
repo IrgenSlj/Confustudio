@@ -2,6 +2,7 @@
 //! asks about each whose name another sound has.
 
 use super::*;
+use crate::messages::To;
 use crate::presets::{self, Answer, Arrivals};
 
 impl App {
@@ -53,6 +54,47 @@ impl App {
             0 => Text::PresetsKnown.name().to_owned(),
             came => Text::PresetsCame.with(came),
         };
-        self.speaker.say(&words, now_ms);
+        self.messages.say(&words, now_ms);
+    }
+
+    /// An agent's `line`: the console whose display it is for, as its tape
+    /// names it, or nothing for all, and after a line feed what it says. One
+    /// for a console whose display is not on view runs on the one that
+    /// answers the hand, with its name.
+    ///
+    /// # Errors
+    /// No console has that name, the displays lack a letter of it, or none is
+    /// on view.
+    pub fn agent_line(&mut self, line: &str) -> Result<(), String> {
+        let now_ms = self.ctx.input(|i| i.time) * 1000.0;
+        let (console, text) = line.split_once('\n').unwrap_or(("", line));
+        let tabs = 0..=self.set.decks().len() as u8;
+        let names: Vec<String> = (tabs.clone()).map(|tab| self.set.name_at(tab)).collect();
+        let named = names
+            .iter()
+            .position(|name| name.eq_ignore_ascii_case(console));
+        let front = self.messages.front();
+        let mut line = text.to_owned();
+        let to = match named {
+            Some(tab) => match self.set.id_at(tab as u8) {
+                id if self.messages.shows(id) => To::Console(id),
+                _ => {
+                    line = format!("{}: {text}", names[tab]);
+                    To::Console(front)
+                }
+            },
+            None if console.is_empty() => To::Set,
+            None => return Err(format!("The consoles are {}.", names.join(", "))),
+        };
+        if !self.messages.shows(front) {
+            return Err("No dot display is on view.".to_owned());
+        }
+        let lacks = self.messages.lacks(text);
+        if !lacks.is_empty() {
+            return Err(format!("It cannot show {lacks}"));
+        }
+        self.messages.tell(to, &line, now_ms);
+        self.ctx.request_repaint();
+        Ok(())
     }
 }

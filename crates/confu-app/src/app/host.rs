@@ -25,7 +25,7 @@ impl App {
     /// kick played since the last rings the grille.
     pub fn status(&mut self, status: Status, now_ms: f64) {
         if self.kicks.heard(self.session.project(), &status) {
-            self.speaker.pulse(now_ms);
+            self.messages.pulse(now_ms);
         }
         self.saver.heard(&self.session, &status, now_ms);
         let rested = self.engine.is_some_and(|(before, _)| before.resting());
@@ -78,7 +78,7 @@ impl App {
         let playhead = self.playhead(now_ms);
         self.link.effects(&effects, playhead, &mut self.out);
         if effects.contains(&Effect::Silence) {
-            self.speaker.say(Text::SoundOff.name(), now_ms);
+            self.messages.say(Text::SoundOff.name(), now_ms);
         }
         !effects.is_empty()
     }
@@ -170,7 +170,7 @@ impl App {
             return;
         }
         self.still = still;
-        self.speaker.hold_still(still, now_ms);
+        self.messages.hold_still(still, now_ms);
         dress(&self.ctx, &self.looks.all.tokens, still);
         self.ctx.request_repaint();
     }

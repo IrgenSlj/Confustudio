@@ -1,7 +1,7 @@
-//! What the dot display says (D4). A message scrolls across it once, 24
-//! columns a second; while the music rests, the idle lines follow in
-//! turn, a short rest after each. Coming home, the device greets from one
-//! of two decks, stopped or playing, dealt at random. A press sliding
+//! One dot display (D4). A message scrolls across it once, 24
+//! columns a second; while it idles, its lines follow in
+//! turn, a short rest after each. Greetings come from a [`Deck`], dealt at
+//! random. A press sliding
 //! along it steps the edit history. Each kick the engine plays sends a
 //! ring of light out across it and swells the grille for a moment. With
 //! motion reduced, nothing moves: a line shows in still, centred pieces
@@ -33,42 +33,6 @@ pub const MESSAGE_HOLD_MS: f64 = 3000.0;
 /// …and each piece of an idle line.
 pub const IDLE_HOLD_MS: f64 = 2400.0;
 
-/// What the dot display says in turn while the music rests.
-pub const IDLE: [Text; 8] = [
-    Text::LetsMakeSomeMusic,
-    Text::ToMakeMusic,
-    Text::SlideLeftToUndo,
-    Text::WritePlayErase,
-    Text::SlideRightToRedo,
-    Text::FollowTheGroove,
-    Text::RockThisPlace,
-    Text::ALittleNoise,
-];
-
-/// What the device says when it comes home with the music stopped.
-pub const STOPPED: [Text; 8] = [
-    Text::HelloFriend,
-    Text::LetsCook,
-    Text::ReadyWhenYouAre,
-    Text::WhatShallWePlay,
-    Text::GoodToSeeYou,
-    Text::WarmUp,
-    Text::FreshPage,
-    Text::IDareYou,
-];
-
-/// What the device says when it comes home with the music playing.
-pub const PLAYING: [Text; 8] = [
-    Text::IFeelYou,
-    Text::Harder,
-    Text::ThatsTheGroove,
-    Text::KeepItRolling,
-    Text::NowWereCooking,
-    Text::FeelThatBass,
-    Text::DontStopNow,
-    Text::RideTheBeat,
-];
-
 /// A line on the display since `at`.
 struct Line {
     text: String,
@@ -88,7 +52,7 @@ pub struct Speaker {
     line: Option<Line>,
     /// When the next idle line starts, while the music rests.
     resume: Option<f64>,
-    /// The next idle line's place in [`IDLE`].
+    /// The next idle line's place among them.
     next: usize,
     /// When the last kick's ring set out.
     pulse: Option<f64>,
@@ -203,21 +167,21 @@ impl Speaker {
         self.line = Some(line);
     }
 
-    /// Brings it to `now`. While the music rests (`idle`), the next idle
-    /// line starts once the last line has gone by and rested; while it
-    /// plays, an idle line goes dark and none follows.
-    pub fn tick(&mut self, now: f64, idle: bool) {
-        if !idle {
+    /// Brings it to `now`. While it idles, the next of the `idle` lines
+    /// starts once the last line has gone by and rested; else an idle line
+    /// goes dark and none follows.
+    pub fn tick(&mut self, now: f64, idle: Option<&[Text]>) {
+        let Some(lines) = idle else {
             self.resume = None;
             if self.line.as_ref().is_some_and(|l| l.idle) {
                 self.line = None;
             }
             return;
-        }
+        };
         if now < *self.resume.get_or_insert(now) {
             return;
         }
-        let text = IDLE[self.next % IDLE.len()].name();
+        let text = lines[self.next % lines.len()].name();
         self.next += 1;
         let line = self.line(text, now, true);
         self.resume = Some(now + self.across_ms(&line) + AFTER_IDLE_MS);
@@ -435,24 +399,13 @@ impl Slide {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::messages::GROOVER;
     use confu_widgets::tokens::{STUDIO, Tokens};
+
+    const IDLE: [Text; 2] = [Text::LetsMakeSomeMusic, Text::ToMakeMusic];
 
     fn speaker() -> Speaker {
         Speaker::new(Font::built_in().expect("the dot font"), 78)
-    }
-
-    #[test]
-    fn every_line_the_display_says_is_in_its_font() {
-        let font = Font::built_in().expect("the dot font");
-        let lines = (IDLE.iter().chain(&STOPPED).chain(&PLAYING))
-            .map(|t| t.name().to_owned())
-            .chain([Text::PlayAt.with(240), Text::StopAt.with(40)]);
-        for line in lines {
-            let missing: String = (line.to_uppercase().chars())
-                .filter(|&c| !font.has(c))
-                .collect();
-            assert!(missing.is_empty(), "{line:?} spells {missing:?} as '?'");
-        }
     }
 
     #[test]
@@ -556,7 +509,7 @@ mod tests {
         // An idle line holds each piece for less.
         let mut s = speaker();
         s.hold_still(true, 0.0);
-        s.tick(0.0, true);
+        s.tick(0.0, Some(&IDLE));
         assert_eq!(s.shows(IDLE_HOLD_MS).map(|d| d.0), Some(&fit[1][..]));
         assert_eq!(s.shows(2.0 * IDLE_HOLD_MS), None);
         // No ring sets out.
@@ -593,16 +546,16 @@ mod tests {
     #[test]
     fn idle_lines_follow_while_the_music_rests() {
         let mut s = speaker();
-        s.tick(0.0, true);
+        s.tick(0.0, Some(&IDLE));
         let first = s.shows(0.0).expect("an idle line at once");
         assert_eq!(first.0, Font::built_in().unwrap().columns(IDLE[0].name()));
         assert_eq!(s.status(0.0), None, "an idle line is not read out");
         s.say("Stop 120", 100.0);
         let gone = 100.0 + (78.0 + 47.0) * 1000.0 / 24.0;
         assert!((s.wake(gone).expect("it waits") - 500.0).abs() < 1e-9);
-        s.tick(gone + 499.0, true);
+        s.tick(gone + 499.0, Some(&IDLE));
         assert_eq!(s.shows(gone + 499.0), None, "resting");
-        s.tick(gone + 500.0, true);
+        s.tick(gone + 500.0, Some(&IDLE));
         assert_eq!(s.status(gone + 500.0), None);
         let second = s.shows(gone + 500.0).expect("the next idle line");
         assert_eq!(second.0, Font::built_in().unwrap().columns(IDLE[1].name()));
@@ -611,25 +564,26 @@ mod tests {
     #[test]
     fn playing_darkens_the_idle_lines_but_not_a_message() {
         let mut s = speaker();
-        s.tick(0.0, true);
-        s.tick(10.0, false);
+        s.tick(0.0, Some(&IDLE));
+        s.tick(10.0, None);
         assert_eq!(s.shows(10.0), None);
         assert_eq!(s.wake(10.0), None, "nothing to wake for");
         s.say("Play 120", 20.0);
-        s.tick(30.0, false);
+        s.tick(30.0, None);
         assert_eq!(s.status(30.0), Some("Play 120"));
         let gone = 20.0 + (78.0 + 47.0) * 1000.0 / 24.0;
-        s.tick(gone, false);
+        s.tick(gone, None);
         assert_eq!((s.shows(gone), s.wake(gone)), (None, None), "then rests");
     }
 
     #[test]
     fn a_deck_deals_each_line_once_a_round_never_twice_running() {
-        let mut deck = Deck::new(&STOPPED);
+        let lines = GROOVER.stopped;
+        let mut deck = Deck::new(lines);
         let mut last = None;
         let mut rounds = Vec::new();
         for round in 0..6 {
-            let mut dealt: Vec<Text> = (0..STOPPED.len())
+            let mut dealt: Vec<Text> = (0..lines.len())
                 .map(|k| deck.deal((round * 100 + k) as f64 * 16.7))
                 .collect();
             for &line in &dealt {
@@ -637,12 +591,12 @@ mod tests {
                 last = Some(line);
             }
             rounds.push(dealt.clone());
-            dealt.sort_by_key(|t| STOPPED.iter().position(|s| s == t));
-            assert_eq!(dealt, STOPPED, "each once in round {round}");
+            dealt.sort_by_key(|t| lines.iter().position(|s| s == t));
+            assert_eq!(dealt, lines, "each once in round {round}");
         }
         assert!(rounds.windows(2).any(|w| w[0] != w[1]), "shuffled anew");
         // The same clock deals the same; another clock, another order.
-        let first = |at: f64| Deck::new(&STOPPED).deal(at);
+        let first = |at: f64| Deck::new(lines).deal(at);
         assert_eq!(first(1234.5), first(1234.5));
         let firsts: Vec<Text> = (0..8).map(|k| first(f64::from(k) * 977.0)).collect();
         assert!(

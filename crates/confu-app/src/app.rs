@@ -46,6 +46,7 @@ use crate::keys::{self, Keyboard};
 use crate::kit::{self, Kit};
 use crate::link::{Link, Message, Outbox};
 use crate::look::Looks;
+use crate::messages::{self, Messages};
 use crate::mic::Mic;
 use crate::midi::{Devices, Port};
 use crate::mixer;
@@ -61,7 +62,6 @@ use crate::set::Change;
 use crate::set::{Product, Set};
 use crate::settings::Settings;
 use crate::sheet::{self, dice};
-use crate::speaker::{self, Deck, Speaker};
 use crate::stage::{self, Stage};
 use crate::stats::{Stats, Timing};
 use crate::strip::{self, Strip};
@@ -265,18 +265,14 @@ pub struct App {
     /// The last gesture ID given out: presses and holds share one count,
     /// so they never meet in the session.
     gesture: u64,
-    /// What the dot display says, its drilled grille, and the greetings
-    /// it deals coming home, stopped and playing.
-    speaker: Speaker,
-    panel: Panel,
-    neighbour_panel: Option<Panel>,
-    greetings: [Deck; 2],
+    /// What the consoles' dot displays say, and each one's drilled grille,
+    /// by the console's id.
+    messages: Messages,
+    panels: [Panel; messages::CONSOLES],
     /// The kicks' hits the engine last reported, which ring the grille.
     kicks: Kicks,
     /// The screensaver.
     saver: Saver,
-    /// Whether the music rolled as of the last frame.
-    rolling: bool,
     /// A look switched to since the last frame.
     switched: Option<&'static str>,
     /// Full screen was asked for since the last frame.
@@ -440,13 +436,10 @@ impl App {
             scrolls: scrolls::Scrolls::default(),
             locking: None,
             gesture: 0,
-            speaker: Speaker::new(font, grille.cols),
-            panel: Panel::new(grille),
-            neighbour_panel: None,
-            greetings: [Deck::new(&speaker::STOPPED), Deck::new(&speaker::PLAYING)],
+            messages: Messages::new(&font, grille.cols),
+            panels: core::array::from_fn(|_| Panel::new(grille)),
             kicks: Kicks::default(),
             saver: Saver::default(),
-            rolling: false,
             switched: None,
             full: false,
             stage: Stage::FIT,
@@ -570,9 +563,16 @@ impl App {
         &self.session
     }
 
+    /// The message on each console's dot display at `now_ms`, by its tab.
+    pub fn says(&self, now_ms: f64) -> Vec<Option<&str>> {
+        let tabs = 0..=self.set.decks().len() as u8;
+        tabs.map(|tab| self.messages.status_on(self.set.id_at(tab), now_ms))
+            .collect()
+    }
+
     /// The rings of light the kicks have sent across the grille.
     pub fn pulses(&self) -> u64 {
-        self.speaker.pulses()
+        self.messages.pulses()
     }
 
     /// Opens these side panels and shuts the rest; whether that changed.
@@ -633,7 +633,7 @@ mod tests {
         assert_eq!(app.apply(stroke(&second), 1.0), held);
         assert_eq!(app.apply(stroke(&second), 2.0), Outcome::Same);
         assert!(app.run(vec![Action::StrokeEnd(3), stroke(&second)], 3.0));
-        assert_eq!(app.speaker.status(3.0), Some(Text::HeldByClient.name()));
+        assert_eq!(app.messages.status(3.0), Some(Text::HeldByClient.name()));
         assert!(!app.run(vec![stroke(&second)], 4.0), "said once");
 
         assert!(app.session.end(agent, 7));

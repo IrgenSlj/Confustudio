@@ -63,7 +63,6 @@ fn a_group_in_hand_plays_a_track_a_pad() {
             matches!(notes.as_slice(), [(s, true, p, _)] if (*s, *p) == (slot, *pitch)),
             "{name}: {notes:?}"
         );
-        assert_eq!(d.said(), Some(name.clone()));
         d.fingers(&[(1, Phase::Up, at)]);
         assert_eq!(d.sent(), [(slot, false, *pitch, 0.0)]);
     }

@@ -30,7 +30,7 @@ impl App {
             Some(strip::Ask::Move { from, to }) => {
                 let places = places::places(self.session.project(), &self.strip.folded);
                 let Some(command) = places::land(self.session.project(), &places, from, to) else {
-                    self.speaker.say(Text::KitStays.name(), now_ms);
+                    self.messages.say(Text::KitStays.name(), now_ms);
                     return true;
                 };
                 (self.session)
@@ -48,7 +48,7 @@ impl App {
         }
         let on = self.saver.party(now_ms);
         let say = if on { Text::Party } else { Text::PartyOver };
-        self.speaker.say(say.name(), now_ms);
+        self.messages.say(say.name(), now_ms);
         true
     }
 
@@ -75,7 +75,7 @@ impl App {
             tracks = track.map_or(Vec::new(), |track| places::together(project, track));
         }
         let Some((command, strip, name)) = places::gather(project, &tracks) else {
-            self.speaker.say(Text::GroupsFull.name(), now_ms);
+            self.messages.say(Text::GroupsFull.name(), now_ms);
             return true;
         };
         if let Outcome::Refused(e) = self.apply(Action::Edit(command), now_ms) {
@@ -84,37 +84,32 @@ impl App {
         self.strip.unpick();
         self.views.effects.leave();
         self.session.select(Select::Block(strip));
-        self.speaker.say(&Text::GroupMade.with(name), now_ms);
+        self.messages.say(&Text::GroupMade.with(name), now_ms);
         true
     }
 
     /// A tap on the key of the group `strip`: it takes the group in hand,
     /// and another folds its tracks away or shows them.
-    pub(super) fn group_key(&mut self, strip: BlockId, now_ms: f64) -> bool {
+    pub(super) fn group_key(&mut self, strip: BlockId) -> bool {
         if chains::current(&self.session) == Some(Chain::Group(strip)) {
-            return self.fold(strip, now_ms);
+            return self.fold(strip);
         }
-        let Some(group) = self.session.project().topology().group(strip) else {
+        if self.session.project().topology().group(strip).is_none() {
             return false;
-        };
-        self.speaker.say(&group.name, now_ms);
+        }
         self.views.effects.leave();
         self.session.select(Select::Block(strip));
         true
     }
 
     /// Folds the tracks of the group `strip` away, or shows them.
-    pub(super) fn fold(&mut self, strip: BlockId, now_ms: f64) -> bool {
+    pub(super) fn fold(&mut self, strip: BlockId) -> bool {
         let folded = &mut self.strip.folded;
         let was = folded.len();
         folded.retain(|&shut| shut != strip);
-        let said = if folded.len() < was {
-            Text::GroupOpen
-        } else {
+        if folded.len() == was {
             folded.push(strip);
-            Text::GroupShut
-        };
-        self.speaker.say(said.name(), now_ms);
+        }
         true
     }
 

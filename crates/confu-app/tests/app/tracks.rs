@@ -20,7 +20,8 @@ fn a_track_key_selects_and_a_double_tap_mutes_at_the_next_bar() {
     d.tap(&names[1]);
     d.tap(&names[1]);
     assert!(d.app.session().mutes().muted(seq));
-    assert_eq!(d.said(), Some(Text::MuteSaid.with(&names[1])));
+    let said = Text::MuteSaid.with(&names[1]);
+    assert_eq!(d.said(), Some(Text::AtNextBar.with(said)));
     assert!(!d.silent(1), "it waits for the bar");
     let bar = 4.0 * 60.0 / d.engine.tempo() * 48_000.0;
     d.hear(bar as usize);

@@ -6,7 +6,9 @@ use egui::{ClippedPrimitive, FullOutput};
 
 use super::*;
 use crate::deck::Seen;
+use crate::messages::CONSOLES;
 use crate::prints;
+use crate::set::Kind;
 use crate::stage::Shows;
 
 /// Whether the keyboard goes to a field being typed in, and what has it.
@@ -51,7 +53,7 @@ impl App {
         input.screen_rect = Some(Rect::from_min_size(Pos2::ZERO, self.window / scale));
         let root = input.viewports.entry(ViewportId::ROOT).or_default();
         root.native_pixels_per_point = Some(root.native_pixels_per_point.unwrap_or(1.0) * scale);
-        self.fit_grille(bench, now_ms);
+        self.fit_grilles(bench, now_ms);
         let picked = self.renew(now_ms);
         let sounded = self.sound(now_ms);
         self.let_go(&input.events, now_ms);
@@ -216,23 +218,27 @@ impl App {
         }
     }
 
-    /// Gives the speaker as many columns as the head of `bench` has room for.
-    fn fit_grille(&mut self, bench: Bench, now_ms: f64) {
-        // Every product's speaker fills the head beside the wordmark, if
-        // it has one.
-        let grille = self.panel.grille();
-        if let Some(cols) = Chassis::of(bench.device).grille_cols(grille.pitch)
-            && cols != grille.cols
-        {
-            let grille = Grille { cols, ..grille };
-            let panel = self
-                .neighbour_panel
-                .take()
-                .filter(|panel| panel.grille() == grille)
-                .unwrap_or_else(|| Panel::new(grille));
-            self.neighbour_panel = Some(std::mem::replace(&mut self.panel, panel));
-            self.speaker.fit(cols, now_ms);
+    /// Gives every speaker on `bench` as many columns as its console's head
+    /// has room for beside the wordmark, and the one in hand the word.
+    fn fit_grilles(&mut self, bench: Bench, now_ms: f64) {
+        let set = bench.set;
+        let on = set.on();
+        let mut shown = [false; CONSOLES];
+        for (tab, device) in bench.consoles() {
+            let id = set.id_at(tab);
+            let panel = &mut self.panels[usize::from(id)];
+            let grille = panel.grille();
+            let cols = Chassis::of(device).grille_cols(grille.pitch);
+            shown[usize::from(id)] = cols.is_some();
+            if let Some(cols) = cols
+                && cols != grille.cols
+            {
+                *panel = Panel::new(Grille { cols, ..grille });
+                self.messages.fit(id, cols, now_ms);
+            }
         }
+        let kind = Kind::of(set.product_at(on));
+        self.messages.face(set.id_at(on), kind, shown);
     }
 
     /// Renews every hold, and runs what the views, the strip and the party ask
@@ -362,7 +368,7 @@ impl App {
         if self.sheet == Some(Sheet::Stats) {
             self.stats.frame(now_ms);
         }
-        let next = (self.speaker.wake(now_ms).into_iter())
+        let next = (self.messages.wake(now_ms).into_iter())
             .chain(engine.map(|(_, at)| at + STALE_MS - now_ms))
             .chain(rest)
             .chain(self.trips.wake())
@@ -419,7 +425,6 @@ impl App {
         // presses: every pass's actions are kept, and the last pass's
         // controls.
         let (places, beat) = (self.deck_places(now_ms), 60.0 / self.tempo());
-        let (dots, status) = (self.speaker.shows(now_ms), self.speaker.status(now_ms));
         self.ctx.run_ui(input, |ui| {
             asks.controls.clear();
             asks.over.clear();
@@ -440,12 +445,10 @@ impl App {
                     .request_repaint_after(Duration::from_secs_f64(ms / 1000.0));
             }
             let voice = Voice {
-                panel: &mut self.panel,
-                neighbour: &mut self.neighbour_panel,
-                dots,
-                status,
-                ring: self.speaker.ring(now_ms),
-                swell: self.speaker.swell(now_ms, &self.looks.all.tokens.motion),
+                panels: &mut self.panels,
+                messages: &self.messages,
+                now_ms,
+                swell: (self.messages.in_hand()).swell(now_ms, &self.looks.all.tokens.motion),
             };
             let middle = Middle {
                 views: &mut self.views,
@@ -473,7 +476,7 @@ impl App {
                         notes: &self.notes,
                         saver: (&mut self.saver, now_ms, self.still),
                         touched: self.grips.last().map(|grip| &grip.control),
-                        font: self.speaker.font(),
+                        font: self.messages.in_hand().font(),
                     },
                     middle,
                     &mut self.strip,

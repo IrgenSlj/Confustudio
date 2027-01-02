@@ -27,10 +27,13 @@ products on the bench together: up to four decks (PL-1s, GB-1s, or both)
    redraws them, so a change there reaches every product. The speaker's
    grille fills the head beside the wordmark: a narrower product gets
    fewer holes, never a different speaker, and a head with room for fewer
-   than eight letters has none. Planned (`studio.messages`): one queue of
-   messages for the set, each to one console or to all, ranked by when it
-   matters, never saying what a screen already shows; and an agent's own
-   line on a chosen console.
+   than eight letters has none. What they say comes from one place
+   (`messages.rs`): a message goes to one console or to the set, an
+   answer to the hand comes at once, and news waits for the line on show
+   to end. No line says what a key or the screen already shows. Each
+   product has its own lines for an idle moment. An agent that works in
+   the window has its own
+   ([`say`](CONTROL-PROTOCOL.md#a-song-in-the-persons-window)).
 2. **Its own controls.** A board and a control sheet from the design
    hand-off (`assets/boards/<code>.json` and `<code>-controls.json`),
    painted by the board painter and worked by `confu-app`'s `faces`

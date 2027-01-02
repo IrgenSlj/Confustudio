@@ -54,7 +54,7 @@ impl App {
                 }
             }
         };
-        self.speaker.say(&said, now_ms);
+        self.messages.say(&said, now_ms);
         self.sheet = Some(Sheet::Settings(Page::KEYBOARD));
         self.set(settings);
     }
@@ -76,14 +76,10 @@ impl App {
         if !self.saver.wake(at, now_ms) {
             return false;
         }
-        let name = (self.session.project().tracks().iter())
-            .find(|t| Some(t.seq) == track)
-            .map(|t| t.name.to_uppercase());
-        match track.zip(name) {
-            Some((seq, name)) => {
+        let is = |t: &confu_song::Track| Some(t.seq) == track;
+        match track.filter(|_| self.session.project().tracks().iter().any(is)) {
+            Some(seq) => {
                 self.session.select(Select::Track(seq));
-                self.speaker
-                    .say(&Text::UpFront.with(name).to_uppercase(), now_ms);
             }
             // Woken from the keyboard, or beside the Band, the keys
             // go on from the wheel.

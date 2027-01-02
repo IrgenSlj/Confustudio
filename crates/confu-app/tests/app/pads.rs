@@ -377,15 +377,14 @@ fn the_step_keys_show_the_cursor_then_move_it_through_every_bar() {
 }
 
 /// S1: the step keys move the length by one and the preset keys to the
-/// next of 4, 16, 32 and 64; each is one undo step, and the dot display
-/// says the new length.
+/// next of 4, 16, 32 and 64; each is one undo step.
 #[test]
 fn the_length_keys_step_and_jump_to_the_presets() {
     let mut d = Driver::new();
     assert_eq!(d.length(), 16);
     d.tap(Text::StepLonger.name());
     assert_eq!(d.length(), 17);
-    assert_eq!(d.said(), Some(Text::LengthSaid.with(17)));
+    assert_eq!(d.said().as_deref(), Some(""), "the screen shows it");
     d.tap(Text::LengthLonger.name());
     assert_eq!(d.length(), 32);
     d.tap(Text::LengthShorter.name());

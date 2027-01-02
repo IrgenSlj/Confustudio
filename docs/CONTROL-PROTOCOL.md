@@ -600,6 +600,11 @@ there. The window owns the song:
 - `undo` takes back only the agent's own newest change.
 - `play` starts and stops the music, with the `edit` scope, and is for when
   the person asks. A browser makes no sound before a first touch.
+- `say` runs a line of at most 48 letters over the dot display of one
+  `console`, as its tape names it, or of all of them, with the `edit`
+  scope. It waits for the line on show to end, and the song stays as it is.
+  A line for a console whose display is not on view runs, with its name, on
+  one that is.
 - The person loads recordings in the window: `import` and `load` are
   refused, and a render lists the recordings it lacks.
 

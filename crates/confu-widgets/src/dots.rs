@@ -468,6 +468,11 @@ impl Panel {
         self.grille
     }
 
+    /// Whether it was drawn, so that it can light.
+    pub fn is_drilled(&self) -> bool {
+        self.built.is_some()
+    }
+
     /// Draws the grille with its corner at `corner`, rounded by `corners`,
     /// every LED off, in `look`'s colours.
     pub fn paint(

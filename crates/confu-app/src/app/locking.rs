@@ -56,7 +56,8 @@ impl App {
         };
         self.views.perform.used();
         self.session.copy_scene(scene);
-        self.speaker.say(&Text::SceneCopied.with(scene + 1), now_ms);
+        self.messages
+            .say(&Text::SceneCopied.with(scene + 1), now_ms);
         true
     }
 
@@ -93,7 +94,6 @@ impl App {
             return Ok(false);
         };
         self.views.perform.used();
-        self.speaker.say(&Text::SceneIs.with(index + 1), now_ms);
         let command = Command::AssignScene { end, index };
         self.session.apply(Actor::User, None, command, now_ms)
     }

@@ -81,7 +81,6 @@ fn with_the_master_in_hand_delete_resets_the_mix() {
     press(&mut d, Text::ClearClips.name());
     let bus = d.app.session().project().topology().bus;
     assert_eq!(d.app.session().selection().block(), Some(bus));
-    assert_eq!(d.said().as_deref(), Some(Text::Master.name()));
 
     press(&mut d, Text::ResetMix.name());
     assert!(warned(&d, "Reset the mix? Faders, EQ, sends"));

@@ -27,7 +27,6 @@ fn the_masters_board_ends_on_a_limiter_nothing_removes() {
     let project = d.app.session().project();
     let bus = project.topology().bus;
     assert_eq!(d.app.session().selection().block(), Some(bus));
-    assert_eq!(d.said().as_deref(), Some("Master"));
     let rack = Text::EffectsRack.name();
     assert!(!d.shows(rack));
 

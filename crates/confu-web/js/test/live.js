@@ -72,6 +72,11 @@ export async function live(page, confu, site, mod) {
     await page.until(`${told}.startsWith('The agent changed the song.')`, 'the window says who changed it');
     if (!(await page.eval(PLAYING))) throw new Error('the song stopped at the agent\'s change');
 
+    // Its own line runs over the display, and leaves the song alone.
+    says(await call('say', { text: 'Your turn now', console: 'GROOVER' }), 'It runs', 'the agent says a line');
+    await page.until("document.getElementById('said').textContent.toLowerCase().includes('your turn now')", 'the display reads it out');
+    says(await call('say', { text: 'Hi', console: 'PLAYER 9' }), '!The display stays as it is: The consoles are GROOVER', 'a console that is not there');
+
     // One undo in the window takes the agent's change, the next the hand's.
     await page.key('KeyZ', 'z', mod);
     const undone = await call('look');

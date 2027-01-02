@@ -27,6 +27,7 @@ use crate::card::Notes;
 use crate::chassis::Chassis;
 use crate::fonts::WORDMARK;
 use crate::look::{Look, Looks};
+use crate::messages::{CONSOLES, Messages};
 use crate::mode::{Cx, Mode as _};
 use crate::product;
 use crate::pull;
@@ -134,6 +135,16 @@ pub struct Bench {
 }
 
 impl Bench {
+    /// The consoles on the bench, by their tabs, and where each stands.
+    pub(crate) fn consoles(&self) -> Vec<(u8, Rect)> {
+        match self.setup {
+            None => vec![(self.tab, self.device)],
+            Some(setup) => (setup.consoles().iter())
+                .map(|c| (c.tab, c.rect(self.room)))
+                .collect(),
+        }
+    }
+
     /// The consoles that front the bench in the window `screen`: the one
     /// that speaks, in hand or else in the middle, and the one in the
     /// middle, which has the gear.
@@ -184,27 +195,24 @@ pub struct Glass<'a> {
     pub font: &'a Font,
 }
 
-/// What the dot display says this frame, and its grille's textures.
+/// What the dot displays say this frame, and their grilles' textures.
 pub struct Voice<'a> {
-    /// The grille, drilled once a density.
-    pub panel: &'a mut Panel,
-    pub(crate) neighbour: &'a mut Option<Panel>,
-    /// The dot columns going by, and the hole the first stands over.
-    pub dots: Option<(&'a [u8], i64)>,
-    /// The message a status reads out.
-    pub status: Option<&'a str>,
-    /// How far through its life a kick's ring of light is, from 0 to 1.
-    pub ring: Option<f32>,
-    /// The grille's size, a part of its rest size, while a kick swells it.
+    /// Each console's grille, drilled once a density, by the console's id.
+    pub panels: &'a mut [Panel; CONSOLES],
+    pub(crate) messages: &'a Messages,
+    pub now_ms: f64,
+    /// The size of the grille in hand, a part of its rest size, while a kick
+    /// swells it.
     pub swell: f32,
 }
 
 impl Voice<'_> {
-    /// A kick swells the grille at `insert` about its middle, the housing
-    /// still.
-    fn swelled(&self, insert: Rect) -> TSTransform {
+    /// A kick swells the grille at `insert` about its middle, if it is the
+    /// one in `hand`, the housing still.
+    fn swelled(&self, insert: Rect, hand: bool) -> TSTransform {
+        let swell = if hand { self.swell } else { 1.0 };
         let about = insert.center().to_vec2();
-        TSTransform::new(about * (1.0 - self.swell), self.swell)
+        TSTransform::new(about * (1.0 - swell), swell)
     }
 }
 
@@ -341,42 +349,50 @@ fn held(ui: &Ui, r: &Response, hold: f64) -> bool {
 
 /// The grille of the console at `chassis`, as wide as its head holds.
 fn grille(chassis: &Chassis, voice: &Voice<'_>) -> Option<Grille> {
-    let wide = voice.panel.grille();
+    let wide = voice.panels[0].grille();
     let cols = chassis.grille_cols(wide.pitch)?;
     Some(Grille { cols, ..wide })
 }
 
-/// What the dot display says, in the light of the grille of the console at
-/// `chassis`, and a status that reads each message out.
-fn say(ui: &mut Ui, chassis: &Chassis, voice: &Voice<'_>) {
+/// What the display of the console `id` says, in the light of the grille at
+/// `chassis`: its own, or where it is out of sight another's. The one in hand
+/// shows the kicks' rings, and has a status that reads each message out.
+fn say(ui: &mut Ui, chassis: &Chassis, id: u8, voice: &Voice<'_>) {
     let Some(grille) = grille(chassis, voice) else {
         return;
     };
-    let panel = [Some(&*voice.panel), voice.neighbour.as_ref()]
-        .into_iter()
-        .flatten()
-        .find(|panel| panel.grille() == grille);
+    let (speaker, hand) = (voice.messages.on(id), id == voice.messages.front());
+    // A groover's copy beside it has no grille of its own.
+    let alike = (voice.panels.iter()).filter(|p| p.is_drilled() && p.grille() == grille);
+    let own = Some(&voice.panels[usize::from(id)]).filter(|p| p.is_drilled());
+    let panel = (own.filter(|p| p.grille() == grille).into_iter())
+        .chain(alike)
+        .next();
     let (_, insert) = chassis.speaker(grille.size());
-    let (dots, start) = voice.dots.unwrap_or((&[], 0));
-    if let Some(panel) = panel {
-        paint::moved(ui, voice.swelled(insert), |ui| {
+    let (dots, start) = speaker.shows(voice.now_ms).unwrap_or((&[], 0));
+    let ring = speaker.ring(voice.now_ms).filter(|_| hand);
+    if let Some(panel) = panel.filter(|_| ring.is_some() || !dots.is_empty()) {
+        paint::moved(ui, voice.swelled(insert, hand), |ui| {
             panel.light(ui.painter(), insert.min, |col, row| {
                 if grille.spells(dots, start, col, row) {
                     return Led::On;
                 }
-                match voice.ring.map(|age| grille.ring(col, row, age)) {
+                match ring.map(|age| grille.ring(col, row, age)) {
                     Some(light) if light > 0.0 => Led::Glow(light),
                     _ => Led::Off,
                 }
             });
         });
     }
+    if !hand {
+        return;
+    }
     // A live region there from the first frame, so each message is news.
     let status = ui.interact(insert, egui::Id::unique("dot status"), Sense::hover());
     ui.ctx().accesskit_node_builder(status.id, |node| {
         node.set_role(accesskit::Role::Status);
         node.set_live(accesskit::Live::Polite);
-        node.set_value(voice.status.unwrap_or_default());
+        node.set_value(voice.messages.status(voice.now_ms).unwrap_or_default());
     });
 }
 
@@ -395,16 +411,9 @@ fn speaker(
         return;
     };
     let (housing, insert) = chassis.speaker(grille.size());
-    let swell = voice.swelled(insert);
-    let panel = if grille == voice.panel.grille() {
-        &mut *voice.panel
-    } else {
-        let panel = voice.neighbour.get_or_insert_with(|| Panel::new(grille));
-        if panel.grille() != grille {
-            *panel = Panel::new(grille);
-        }
-        panel
-    };
+    let id = bench.set.id_at(bench.tab);
+    let swell = voice.swelled(insert, id == voice.messages.front());
+    let panel = &mut voice.panels[usize::from(id)];
     let look = &tokens.speaker;
     let painter = ui.painter();
     // A flat plate, level with the body: a thin line round it, and a point

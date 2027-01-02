@@ -93,6 +93,13 @@ const does = {
     });
     return follows ? {} : { no: 'unheard' };
   },
+  /** The page puts why it does not into the event. */
+  async say({ text, console }) {
+    const line = new CustomEvent('confu-say', { detail: { text, console, why: '' } });
+    document.dispatchEvent(line);
+    await frame();
+    return line.detail.why ? { no: 'unsaid', why: line.detail.why } : {};
+  },
 };
 
 if (!new URLSearchParams(location.search).has('demo')) {

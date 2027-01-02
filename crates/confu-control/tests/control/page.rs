@@ -19,6 +19,7 @@ struct Window {
     busy: Cell<Option<&'static str>>,
     taken: Cell<usize>,
     plays: Cell<bool>,
+    says: RefCell<String>,
 }
 
 impl Page for Window {
@@ -41,6 +42,15 @@ impl Page for Window {
     fn play(&self, on: bool) -> Result<bool, String> {
         Ok(self.plays.replace(on) != on)
     }
+
+    fn say(&self, text: &str, console: Option<&str>) -> Result<(), String> {
+        if console.is_some_and(|name| name != "MIXER") {
+            return Err("The window has GROOVER, MIXER.".into());
+        }
+        let console = console.unwrap_or("all");
+        self.says.replace(format!("{console}: {text}"));
+        Ok(())
+    }
 }
 
 impl Window {
@@ -51,6 +61,7 @@ impl Window {
             busy: Cell::new(None),
             taken: Cell::new(0),
             plays: Cell::new(false),
+            says: RefCell::default(),
         }
     }
 
@@ -207,6 +218,33 @@ fn play_and_stop_are_there_with_a_window_and_the_right_to_edit() {
     assert_eq!(nothing, ("`do`: `play` or `stop`.".into(), true));
     let (said, _) = window.called(&mut server, Scopes::ALL, "play", r#"{"on":true}"#);
     assert!(said.ends_with("Its fields: `do`."), "{said}");
+}
+
+#[test]
+fn studio_messages_agent_says_a_line_on_a_display() {
+    let (window, mut server) = (Window::new(), server_with(Project::factory()));
+    let listed = window.ask(&mut server, Scopes::ALL, "tools/list", "");
+    assert!(listed.to_string().contains(r#""name":"say""#));
+    let mut ask = |scopes, arguments: &str| window.called(&mut server, scopes, "say", arguments);
+    let one = r#"{"text":" Now the bass ","console":"MIXER"}"#;
+    let ran = ("It runs over the display.".to_owned(), false);
+    assert_eq!(ask(Scopes::ALL, one), ran);
+    assert_eq!(window.says.take(), "MIXER: Now the bass");
+    assert_eq!(ask(Scopes::ALL, r#"{"text":"Your turn"}"#), ran);
+    assert_eq!(window.says.take(), "all: Your turn");
+    let long = format!(r#"{{"text":"{}"}}"#, "a".repeat(49));
+    for wrong in ["{}", r#"{"text":"  "}"#, &long] {
+        let (said, refused) = ask(Scopes::ALL, wrong);
+        assert!(
+            refused && said.contains("1 to 48 letters"),
+            "{wrong}: {said}"
+        );
+    }
+    let (said, refused) = ask(Scopes::ALL, r#"{"text":"Hi","console":"PLAYER 9"}"#);
+    assert!(refused && said.contains("GROOVER, MIXER"), "{said}");
+    let (said, refused) = ask(Scopes::READ, one);
+    assert!(refused && said.contains("edit"), "{said}");
+    assert_eq!(window.says.take(), "");
 }
 
 #[test]

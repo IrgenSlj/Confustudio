@@ -231,7 +231,7 @@ fn request(
                 return Err(refusal(INVALID_PARAMS, "cursor: the list has one page"));
             }
             let mut listed = tools(adapter.tools);
-            listed.extend(adapter.page.map(|_| page::definition()));
+            listed.extend(adapter.page.into_iter().flat_map(|_| page::definitions()));
             complete(vec![
                 ("tools", Value::Array(listed)),
                 ("ttlMs", Value::from(LIST_TTL_MS)),
@@ -290,9 +290,9 @@ fn call(
         Some(_) => return Err(refusal(INVALID_PARAMS, "arguments: an object")),
     };
     if let Some(page) = adapter.page
-        && name == page::PLAY.name
+        && page::TOOLS.iter().any(|tool| tool.name == name)
     {
-        let result = said(page::play(page, caller, arguments));
+        let result = said(page::own(page, name, caller, arguments));
         return Ok(Outcome::Reply(reply(id, result)));
     }
     let Some(tool) = adapter.tools.tools().find(|t| t.name == name) else {

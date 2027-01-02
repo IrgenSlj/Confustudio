@@ -150,7 +150,6 @@ fn a_new_return_opens_with_any_pedal_and_takes_sends() {
     let mut d = desk();
     let add = |letter: char| Text::AddReturnOn.with(letter);
     press(&mut d, &add('C'));
-    assert_eq!(d.said().as_deref(), Some("Return C"));
     assert!(
         pedals(&d, 2).is_none() && !d.can_undo(),
         "not before the pick"
@@ -190,7 +189,6 @@ fn mixer_return_from_instrument() {
     d.key("Insert", Modifiers::NONE);
     d.frame(Vec::new());
     press(&mut d, tile);
-    assert_eq!(d.said().as_deref(), Some("Return C"));
     assert!(!d.shows(tile), "the instrument list is done");
     assert!(pedals(&d, 2).is_none() && !d.can_undo(), "not yet");
     press(&mut d, "BananaMontana");

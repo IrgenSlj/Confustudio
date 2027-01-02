@@ -1,6 +1,7 @@
 //! Tests of the theme, the wordmark, the home screen and its keys.
 
 use super::*;
+use confu_app::messages;
 
 /// A theme is worn by name, and a name with no theme leaves the look.
 #[test]
@@ -73,7 +74,7 @@ fn home_greets_and_keeps_the_sound() {
     let mut d = Driver::new();
     let song = d.app.session().project().clone();
     assert_eq!(d.status(), Some(String::new()), "an idle line is not news");
-    let stopped = d.greetings(&speaker::STOPPED);
+    let stopped = d.greetings(messages::GROOVER.stopped);
     let status = d.node_reading(stopped.last().expect("a greeting"));
     assert_eq!(status.role(), Role::Status);
     assert_eq!(status.live(), Some(Live::Polite));
@@ -88,7 +89,7 @@ fn home_greets_and_keeps_the_sound() {
 
     d.tap(Text::Play.name());
     d.later(10_000.0);
-    d.greetings(&speaker::PLAYING);
+    d.greetings(messages::GROOVER.playing);
     d.later(10_000.0);
     assert_eq!(d.status(), Some(String::new()));
     // The frame its last wait asked for finds nothing left to move.
@@ -207,34 +208,84 @@ fn home_lets_go_of_the_focus() {
     d.key("Space", Modifiers::NONE);
     let said = d.status().expect("a status");
     assert!(
-        speaker::STOPPED.iter().any(|t| t.name() == said),
+        messages::GROOVER.stopped.iter().any(|t| t.name() == said),
         "the key pressed CONFU: {said:?}"
     );
     d.key("Space", Modifiers::NONE);
     assert!(d.playing(), "Space is the device's again");
 }
 
-/// The dot display says the tempo as the music starts and stops, from
-/// the keys or the page's media keys alike.
+/// The dot display says nothing that the console shows already: that the
+/// music starts or stops, the note of a key, what was taken in hand.
 #[test]
-fn the_dot_display_says_play_and_stop() {
+fn studio_messages_no_line_repeats_what_is_on_view() {
     let mut d = Driver::new();
-    let session = d.app.session();
-    let tempo = (session.project().song(session.cue().song))
-        .expect("a song")
-        .tempo;
-    let (play, stop) = (
-        Text::PlayAt.with(tempo.round()),
-        Text::StopAt.with(tempo.round()),
-    );
+    let quiet = |d: &mut Driver, after: &str| {
+        assert_eq!(d.said().as_deref(), Some(""), "after {after}");
+    };
     d.tap(Text::Play.name());
-    d.frame(Vec::new());
-    assert_eq!(d.status(), Some(play.clone()));
-    d.later(500.0);
-    assert_eq!(d.status(), Some(play), "while it goes by");
+    quiet(&mut d, "Play");
     d.app.transport(Input::Stop);
+    quiet(&mut d, "Stop");
+    d.focus_track("Bass");
+    quiet(&mut d, "a track's key");
+    d.key("KeyZ", Modifiers::NONE);
+    quiet(&mut d, "a played key");
+    d.tap(Text::MasterKey.name());
+    quiet(&mut d, "the master's key");
+    d.tap(Text::StepLonger.name());
+    quiet(&mut d, "a longer pattern");
+}
+
+/// In the Decks view the console that is touched answers, and no other.
+#[test]
+fn studio_messages_each_console_has_its_own_display() {
+    let mut d = Driver::sized(vec2(1800.0, 1000.0));
     d.frame(Vec::new());
-    assert_eq!(d.status(), Some(stop));
+    d.tap(Text::DecksView.name());
+    d.idle(600.0);
+    d.tap(Text::Confu.name());
+    // The leftmost wordmark was touched, the player's.
+    let said = d.app.says(d.time * 1000.0);
+    let on: Vec<_> = said.iter().map(Option::is_some).collect();
+    assert_eq!(on, [false, true, false], "it answers alone: {said:?}");
+
+    // A mixer this narrow has no display: one on view speaks for it.
+    d.later(20_000.0);
+    d.app.agent_line("mixer\nNow the bass").unwrap();
+    d.frame(Vec::new());
+    let said = d.app.says(d.time * 1000.0);
+    assert!(said.contains(&Some("MIXER: Now the bass")), "{said:?}");
+}
+
+/// An agent's line runs over the display it is for alone, or over all. For a
+/// console that is not on view the one in hand shows it, with its name.
+#[test]
+fn studio_messages_agent_line_shows_on_the_console_it_is_for() {
+    let mut d = Driver::new();
+    d.app.agent_line("groover\nNow the bass").unwrap();
+    d.frame(Vec::new());
+    let now = d.time * 1000.0;
+    assert_eq!(d.app.says(now), [Some("Now the bass"), None, None]);
+    d.later(20_000.0);
+    d.app.agent_line("mixer\nNow the bass").unwrap();
+    d.frame(Vec::new());
+    let now = d.time * 1000.0;
+    assert_eq!(d.app.says(now), [Some("MIXER: Now the bass"), None, None]);
+    d.later(20_000.0);
+    d.app.agent_line("\nYour turn").unwrap();
+    d.frame(Vec::new());
+    assert_eq!(d.app.says(d.time * 1000.0), [Some("Your turn"); 3]);
+
+    let why = d.app.agent_line("PLAYER 9\nHi").unwrap_err();
+    assert!(why.contains("GROOVER") && why.contains("MIXER"), "{why}");
+    assert!(
+        d.app
+            .agent_line("\n\u{6f22}")
+            .unwrap_err()
+            .contains('\u{6f22}')
+    );
+    assert!(!d.can_undo(), "the song stays as it is");
 }
 
 /// The gear at the console's edge stands level with the speaker beside it,

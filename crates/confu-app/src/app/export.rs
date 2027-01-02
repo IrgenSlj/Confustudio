@@ -2,6 +2,7 @@
 //! of its own, and the app says what to render and shows how far it is.
 
 use super::*;
+use crate::messages::To;
 use crate::mic::Mic;
 use confu_engine::protocol::Encoder;
 use confu_song::compile;
@@ -31,7 +32,7 @@ impl App {
                 () => None,
             };
             if let Some(why) = why {
-                self.speaker.say(why.name(), now_ms);
+                self.messages.say(why.name(), now_ms);
                 return;
             }
             (self.export, self.stems) = (Export::Running(0), stems);
@@ -41,7 +42,7 @@ impl App {
             if self.drums.is_none() {
                 return;
             }
-            self.speaker.say(Text::SamplingKit.name(), now_ms);
+            self.messages.say(Text::SamplingKit.name(), now_ms);
         }
         if let Ask::DeleteCap(own) = ask {
             let Some(cap) = self.caps.delete(own) else {
@@ -52,7 +53,8 @@ impl App {
                 worn.clear();
             }
             self.set(next);
-            self.speaker.say(&Text::DeletedSaid.with(&cap.name), now_ms);
+            self.messages
+                .say(&Text::DeletedSaid.with(&cap.name), now_ms);
         }
         match ask {
             Ask::Share(_) | Ask::Catch(_) => self.share = Share::Waiting,
@@ -66,7 +68,7 @@ impl App {
             Ask::Mic(sampler) => {
                 (self.loads, self.mic) = (Some((sampler, true)), Mic::Asked);
                 if cx!(self, now_ms).playing().is_some() {
-                    self.speaker.say(Text::Headphones.name(), now_ms);
+                    self.messages.say(Text::Headphones.name(), now_ms);
                 }
             }
             _ => {}
@@ -77,7 +79,8 @@ impl App {
     /// The page says how far the take is.
     pub fn shared(&mut self, share: Share, now_ms: f64) {
         if self.share.under_way() && matches!(share, Share::Ready { .. }) {
-            self.speaker.say(Text::TakeIsReady.name(), now_ms);
+            self.messages
+                .tell(To::Set, Text::TakeIsReady.name(), now_ms);
         }
         // The sheet has nothing to send once the take is gone.
         if share == Share::Idle && matches!(self.sheet, Some(Sheet::Take { .. })) {

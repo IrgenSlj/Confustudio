@@ -535,7 +535,6 @@ fn four_taps_set_the_tempo_and_a_stray_one_counts_for_nothing() {
     tap(&mut d, 230.0);
     tap(&mut d, 400.0);
     assert_eq!(d.tempo(), 150.0);
-    assert_eq!(d.status().as_deref(), Some("TEMPO 150. GOT IT"));
     assert_eq!(d.engine.tempo(), 150.0);
     d.key("KeyZ", Modifiers::COMMAND);
     assert_eq!(d.tempo(), was, "one step back");

@@ -124,7 +124,7 @@ impl App {
         match self.session.apply(Actor::User, None, tie, now_ms) {
             Ok(_) => {
                 let said = Text::KnobLearned.with(knob.controller);
-                self.speaker.say(&said, now_ms);
+                self.messages.say(&said, now_ms);
                 true
             }
             Err(e) => {

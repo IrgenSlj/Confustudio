@@ -469,7 +469,9 @@ mod tests {
             let keys = Stage::keys(window);
             let one = Stage::FIT.scale(window);
             let tall = TAPE * larger(one) * one;
-            assert!((keys.height() - tall).abs() < 1e-3, "as tall as a tape");
+            let stick = if sideways(window) { tall } else { STICK };
+            let off = (keys.height() - stick).abs();
+            assert!(off < 1e-3, "as tall as the joystick");
             let finger = window.y - keys.top();
             if !sideways(window) {
                 assert!(finger > 40.0, "a finger has {finger} in {window:?}");

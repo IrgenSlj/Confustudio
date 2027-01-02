@@ -19,7 +19,7 @@ fn typed(kind: &str, doc: &str) -> Value {
     ])
 }
 
-fn text(doc: &str) -> Value {
+pub(crate) fn text(doc: &str) -> Value {
     typed("string", doc)
 }
 

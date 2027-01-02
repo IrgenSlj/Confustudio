@@ -38,9 +38,22 @@ impl Consoles<'_> {
             let look = looks.of(&bench.set, bench.tab);
             self.console(ui, bench, bench.set.slot(), &look);
         }
-        // One voice and one gear, however many consoles show.
-        let [speaks, turns] = bench.fronts(ui.clip_rect());
-        say(ui, &Chassis::of(speaks), &self.voice);
+        // Each console has its own voice. The one in hand speaks up front,
+        // where that one is out of sight, and there is one gear.
+        let screen = ui.clip_rect();
+        let [speaks, turns] = bench.fronts(screen);
+        say(
+            ui,
+            &Chassis::of(speaks),
+            self.voice.messages.front(),
+            &self.voice,
+        );
+        for (tab, device) in bench.consoles() {
+            if device != speaks && screen.intersects(device) {
+                let id = bench.set.id_at(tab);
+                say(ui, &Chassis::of(device), id, &self.voice);
+            }
+        }
         gear(ui, turns, tokens, &mut self.asks.actions);
         // A whole setup shows them all already.
         let place = match bench.setup {

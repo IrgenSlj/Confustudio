@@ -20,21 +20,14 @@ pub(crate) fn tempo(session: &Session, led: Option<Led>) -> f64 {
 
 impl App {
     /// What the `key`th key plays on the focused track: its note, or its
-    /// chord, on the instrument the engine plays the track's MIDI on, and
-    /// what the dot display says of it.
-    fn played(&self, notes: &[i32]) -> Option<(Sound, String)> {
+    /// chord, on the instrument the engine plays the track's MIDI on.
+    fn played(&self, notes: &[i32]) -> Option<Sound> {
         let track = Focus::of(&self.session)?.track;
         let route = (self.link.patch()?.midi.iter()).find(|r| r.track == track.seq)?;
-        let sound = Sound {
+        Some(Sound {
             slot: u16::try_from(route.slot).ok()?,
             pitches: play::pitches(track, notes)?,
-        };
-        let said = if notes.len() > 1 {
-            Text::ChordSaid
-        } else {
-            Text::NoteSaid
-        };
-        Some((sound, said.with(play::name(track, *notes.first()?)?)))
+        })
     }
 
     /// Plays the `key`th key, a note or a kit's pad: held by `finger`, or for a tap's length.
@@ -52,11 +45,11 @@ impl App {
             let Some(pad) = kit.pad(key) else {
                 return false;
             };
-            let (track, note, said) = (pad.track.seq, pad.note, pad.name.clone());
+            let (track, note) = (pad.track.seq, pad.note);
             if pad.track.kind == TrackKind::Kit {
                 self.modes.hand = Some((track, note));
             }
-            let sound = self.track_sound(track, note).map(|sound| (sound, said));
+            let sound = self.track_sound(track, note);
             return self.sound_key(finger, key, sound, now_ms);
         }
         let Some(focus) = Focus::of(&self.session) else {
@@ -121,7 +114,7 @@ impl App {
         let mut live = Vec::new();
         (self.sounding).press_track(TAPS, Sound { slot, pitches }, &mut live);
         self.out.notes(&live);
-        self.speaker.say(Text::CutTap.name(), now_ms);
+        self.messages.say(Text::CutTap.name(), now_ms);
         self.taps = Some(taps);
         true
     }
@@ -162,15 +155,15 @@ impl App {
         true
     }
 
-    /// Strikes the `key`th key with its sound, if it has one, and says it.
+    /// Strikes the `key`th key with its sound, if it has one.
     fn sound_key(
         &mut self,
         finger: Option<(u64, [f32; 2])>,
         key: usize,
-        sound: Option<(Sound, String)>,
+        sound: Option<Sound>,
         now_ms: f64,
     ) -> bool {
-        let Some((sound, said)) = sound else {
+        let Some(sound) = sound else {
             return false;
         };
         let velocity = self.modes.played() as f32;
@@ -180,7 +173,6 @@ impl App {
             None => (self.sounding).tap(key, sound, velocity, now_ms, &mut live),
         }
         self.out.notes(&live);
-        self.speaker.say(&said, now_ms);
         true
     }
 
@@ -271,20 +263,15 @@ impl App {
             Some(id) => self.turn(id, edit, now_ms),
             None => (self.session.apply(Actor::User, None, edit, now_ms)).unwrap_or(false),
         });
-        if changed {
-            let said = if every {
-                Text::AllLengths
-            } else {
-                Text::LengthSaid
-            };
-            self.speaker.say(&said.with(length), now_ms);
+        if changed && every {
+            self.messages.say(&Text::AllLengths.with(length), now_ms);
         }
         changed
     }
 
     /// Mutes `tracks`, or solos them, or lets them play (see
     /// [`confu_session::Mutes`]): at the next bar while the music plays,
-    /// unless `now`. Says it for one track.
+    /// unless `now`. Says so of one track that waits.
     pub(super) fn mute(&mut self, tracks: &[BlockId], solo: bool, now: bool, now_ms: f64) -> bool {
         if tracks.is_empty() {
             return false;
@@ -297,7 +284,8 @@ impl App {
         let tick = if now { None } else { self.next_bar(now_ms) };
         self.silence(tick);
         let project = self.session.project();
-        if let [seq] = *tracks
+        if tick.is_some()
+            && let [seq] = *tracks
             && let Some(track) = project.tracks().iter().find(|t| t.seq == seq)
         {
             let mutes = self.session.mutes();
@@ -306,7 +294,8 @@ impl App {
                 (false, _, true) => Text::MuteSaid,
                 _ => Text::OnSaid,
             };
-            self.speaker.say(&said.with(&track.name), now_ms);
+            let said = said.with(&track.name);
+            self.messages.say(&Text::AtNextBar.with(said), now_ms);
         }
         true
     }
@@ -358,7 +347,7 @@ impl App {
                 Text::BarCopied.with(pages.name(selection.bar()))
             }
         };
-        self.speaker.say(&said, now_ms);
+        self.messages.say(&said, now_ms);
         true
     }
 
@@ -427,8 +416,7 @@ impl App {
         self.views.panels = Panels::default();
         self.views.wheel.bank = BankId::default();
         self.strip.home();
-        let text = self.greetings[usize::from(self.rolls())].deal(now_ms);
-        self.speaker.say(text.name(), now_ms);
+        self.messages.greet(self.rolls(), now_ms);
         self.ctx.memory_mut(|m| {
             if let Some(id) = m.focused() {
                 m.surrender_focus(id);
@@ -445,16 +433,9 @@ impl App {
         )
     }
 
-    /// Brings the dot display to `now_ms`: it says the tempo when the
-    /// music starts or stops, wherever that came from, and the idle lines
-    /// while it rests.
+    /// Brings the dot displays to `now_ms`: news in turn, and the idle
+    /// lines while the music rests.
     pub(super) fn listen(&mut self, now_ms: f64) {
-        let rolling = self.rolls();
-        if rolling != self.rolling {
-            self.rolling = rolling;
-            let say = if rolling { Text::PlayAt } else { Text::StopAt };
-            self.speaker.say(&say.with(self.tempo().round()), now_ms);
-        }
-        self.speaker.tick(now_ms, !rolling);
+        self.messages.tick(now_ms, !self.rolls());
     }
 }

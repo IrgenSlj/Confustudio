@@ -156,8 +156,8 @@ pub unsafe extern "C" fn ui_reopen(ui: *mut Ui, len: u32) -> u32 {
 /// `what` is 1, a newer build's. When it is 2, a track's file, the song's
 /// one track joins the open song instead. When it is 3, it is one
 /// the studio brings along, cued from its start to its end. When it is 4,
-/// the bytes are a file of presets instead, and join the player's. 0 when it
-/// is there, otherwise the length of the reason at [`ui_output`].
+/// the bytes are a file of presets instead, and join the player's. When it
+/// is 6, they are an agent's line for a dot display. 0 when it is there, otherwise the length of the reason at [`ui_output`].
 ///
 /// # Safety
 /// `ui` comes from [`ui_create`] and is live.
@@ -172,6 +172,7 @@ pub unsafe extern "C" fn ui_import(ui: *mut Ui, len: u32, what: u32) -> u32 {
     let put = match &mut ui.app {
         Some(app) if what == 4 => app.import_presets(&text),
         Some(app) if what == 5 => app.import_scale(&text),
+        Some(app) if what == 6 => app.agent_line(&text),
         app => {
             (Project::from_json(&text).map_err(|e| e.to_string())).and_then(|project| match app {
                 Some(app) if what == 2 => app.import_track(&project),

@@ -43,8 +43,6 @@ strings! {
     MasterChip: "MST";
     MainChip: "MAIN";
     MasterKey: "Master key", "Tap to take the whole mix in hand. Tap again to show or hide the returns.";
-    ReturnsShown: "Returns open";
-    ReturnsHidden: "Returns hidden";
     Mix: "Mix";
     DeleteKey: "Delete";
     DeleteNamed: "Delete {}", "Delete what is selected. It asks first, and Undo brings it back.";
@@ -100,8 +98,6 @@ strings! {
     GroupNamed: "Group {}";
     GroupsFull: "All four groups are in use";
     GroupMade: "{} made";
-    GroupOpen: "Tracks shown";
-    GroupShut: "Tracks folded away";
     KitStays: "Tracks that share an instrument stay together";
     Picked: "Picked";
     PlayTrackPads: "Track pad play mode";
@@ -135,7 +131,6 @@ strings! {
     ReachAll: "all";
     ReachOf: "of {}, every track";
     ReachFrom: "from step {}";
-    LengthSaid: "Length {}";
     AllLengths: "All lengths {}";
     BarCopied: "Bar {} copied";
     StepCopied: "Step copied";
@@ -181,10 +176,6 @@ strings! {
     OctaveSaid: "Oct {}";
     NoteSaid: "Note {}";
     ChordSaid: "Chord {}";
-    KeysSaid: "Pads chromatic";
-    StepsSaid: "Pads steps";
-    ChordsOn: "Chords on";
-    ChordsOff: "Chords off";
     ScaleTriad: "Scale triad";
     ScaleSeventh: "Scale seventh";
 
@@ -725,6 +716,7 @@ strings! {
     MoveTrackRight: "Move the track right";
     MuteSaid: "{} mute";
     SoloSaid: "{} solo";
+    AtNextBar: "{} at the next bar";
     OnSaid: "{} on";
     BrokenSound: "Made broken sound";
     AddTrack: "Add a track";

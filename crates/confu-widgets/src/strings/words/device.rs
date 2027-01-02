@@ -99,7 +99,6 @@ strings! {
     ThrowCrush: "Crush", "Up or down crushes the mix to fewer bits. Left darkens it, right thins it.";
     ThrowGate: "Gate", "Further out cuts the mix in time. Left cuts in eighths, the middle in sixteenths, right faster.";
     Tempo: "Tempo", "Beats per minute. Drag it up or down, or tap it four times or more in time.";
-    TempoTapped: "TEMPO {}. GOT IT";
     Swing: "Swing", "How late every second step plays, in the whole song. Drag it up or down.";
     GroupSwing: "Group Swing", "Swing for this group's tracks, on top of the song's. Drag it up or down.";
     TrackSwing: "Track Swing", "Swing for this track, on top of its group's and the song's. Drag it up or down.";
@@ -442,7 +441,6 @@ strings! {
     PartyTip: "Party! Hold MST again, or tap here, to stop";
     Tip: "Tip";
     Resting: "Resting";
-    UpFront: "{} up front";
     TipPad: "Tap a pad to start a beat";
     TipShape: "Hold a pad to shape its hit";
     TipTempo: "Tap BPM to set the tempo";
@@ -483,12 +481,10 @@ strings! {
     Confu: "CONFU", "Bring the device home. The music plays on.";
     Studio: "studio", "Switch between the studio and stage looks.";
 
-    // The dot display, and what it says when the transport turns.
+    // The dot display.
     DotDisplay: "Dot display", "What the device says. Tap it to hear the selected track; slide left along it to undo, right to redo. [More](#you-cannot-break-it)";
-    PlayAt: "Play {}";
-    StopAt: "Stop {}";
 
-    // What the device says when it comes home: stopped, then playing.
+    // What a console says when it comes home: stopped, then playing.
     HelloFriend: "Hello friend";
     LetsCook: "Let's cook!";
     ReadyWhenYouAre: "Ready when you are";
@@ -505,8 +501,15 @@ strings! {
     FeelThatBass: "Feel that bass?";
     DontStopNow: "Don't stop now";
     RideTheBeat: "Ride the beat";
+    WhichGoesFirst: "Which one goes first?";
+    SetTheMood: "Load a track, set the mood";
+    HearTheWayIn: "Hear the way in?";
+    WhoComesInFirst: "Who comes in first?";
+    EarsOpen: "Faders down, ears open";
+    SwapTheBass: "Swap the bass now?";
+    SmoothAsYouLike: "Smooth as you like";
 
-    // What the dot display says in turn while the music rests.
+    // What the dot displays say in turn while the music rests.
     LetsMakeSomeMusic: "Let's make some music";
     ToMakeMusic: "To make music is to dare";
     SlideLeftToUndo: "<< Slide left to undo";
@@ -515,4 +518,19 @@ strings! {
     FollowTheGroove: "Follow the groove";
     RockThisPlace: "Let's rock this place";
     ALittleNoise: "Make a little noise";
+    HintStepLock: "Hold a step and turn a knob";
+    HintSceneLock: "Hold A or B and turn knobs";
+    HintLastBars: "Share can keep what just played";
+    HintDefault: "Double tap resets a knob";
+    OneHeartbeat: "Two tracks, one heartbeat";
+    HintFlick: "Flick the wheel, it runs on";
+    WhatComesNext: "What comes next?";
+    HintLoopKeys: "In a loop: 4 halves it, 8 doubles it";
+    LetItBreathe: "Let it breathe";
+    HintSearch: "Hold Search to run through";
+    HintLitKey: "Lit key? These two fit";
+    OneBassAtATime: "One bass at a time";
+    HintInput: "Tap a channel's number for its source";
+    LongOrQuick: "Long blend or quick cut?";
+    RoomForTheKick: "Leave room for the kick";
 }

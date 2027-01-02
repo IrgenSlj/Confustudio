@@ -101,12 +101,16 @@ Done: you are jamming. Everything below makes it yours.
 
 From top to bottom:
 
-- **The dot display** talks back: the tempo, what you just stored, what
-  you just did. A ring of light crosses it with each kick that sounds.
-  If your system asks for less motion, its words hold still in the
-  middle and no ring shows. Tap it to hear the selected track, at the
-  note of the step you picked if you picked one. Slide left along it
-  to undo and right to redo.
+- **The dot display** tells you what nothing else on the console shows:
+  what was stored or deleted, why a key did nothing, that a mute waits
+  for the bar. It never repeats a key or the screen. In between it has a
+  hint or a greeting, each console its own. In the Decks view each
+  console speaks for itself, and what concerns them all runs on all of
+  them. A ring of light crosses it with each kick that sounds. If your
+  system asks for less motion, its words hold still in the middle and no
+  ring shows. Tap it to hear the selected track, at the note of the step
+  you picked if you picked one. Slide left along it to undo and right to
+  redo.
 - **The transport**, left of the screen: Play, Stop, Record and the red
   instrument key.
 - **The screen** shows what is playing: a scope, meters, a spectrum, how

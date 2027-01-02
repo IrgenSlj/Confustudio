@@ -368,6 +368,15 @@ taking(songInput, async (file) => {
   agentTold = setTimeout(() => $('told').textContent === WORDS.AGENT_CHANGED && told(''), 6_000);
 });
 
+// An agent's line for a dot display (`confu mcp --live`).
+document.addEventListener('confu-say', ({ detail }) => {
+  try {
+    ui.import(new TextEncoder().encode(`${detail.console}\n${detail.text}`), 6);
+  } catch (error) {
+    detail.why = error.message;
+  }
+});
+
 // The song as sound: a render under way or a file to save.
 let sound;
 const onexport = async (what) => {

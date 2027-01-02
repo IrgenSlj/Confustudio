@@ -86,7 +86,7 @@ fn the_masters_key_opens_and_folds_the_returns() {
 
     press(&mut d, master);
     assert_eq!(d.app.session().selection().block(), Some(bus));
-    assert_eq!(d.said().as_deref(), Some("Master"));
+    assert_eq!(d.said().as_deref(), Some(""), "its key shows it");
     assert!(d.on(master) && !d.on("Kick"), "one key at a time");
     assert!(!d.on(&Text::SelectTrack.with("Kick")), "nor its strip");
     assert_eq!(d.node(master).is_expanded(), Some(false));
@@ -97,7 +97,6 @@ fn the_masters_key_opens_and_folds_the_returns() {
 
     let at = place(&d, master);
     press(&mut d, master);
-    assert_eq!(d.said().as_deref(), Some(Text::ReturnsShown.name()));
     assert_eq!(shown(&d), [true; 2]);
     assert_eq!(d.node(master).is_expanded(), Some(true));
     assert_eq!(place(&d, master), at, "it stays where it is");
@@ -117,7 +116,6 @@ fn the_masters_key_opens_and_folds_the_returns() {
     assert!(d.on(master) && shown(&d) == [true; 2]);
     d.key("Digit0", Modifiers::NONE);
     d.frame(Vec::new());
-    assert_eq!(d.said().as_deref(), Some(Text::ReturnsHidden.name()));
     assert_eq!(shown(&d), [false; 2]);
     assert!(!d.can_undo() && *d.app.session().project() == song);
 }
@@ -182,7 +180,6 @@ fn a_returns_key_selects_it() {
     press(&mut d, RETURNS[1]);
     let chosen = |d: &Driver| d.app.session().selection().block();
     assert_eq!(chosen(&d), Some(pedal(&d, 1)));
-    assert_eq!(d.said().as_deref(), Some("Return B"));
     assert!(d.on(RETURNS[1]) && !d.on(RETURNS[0]) && !d.on("Kick"));
     assert!(!d.shows(Text::EffectsRack.name()), "no panel opens");
     d.assist(RETURNS[0], Action::Click, None);

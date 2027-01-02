@@ -23,15 +23,25 @@ pub trait Page {
     fn take(&self, song: &Project) -> Result<(), String>;
     /// Starts or stops the music. Returns whether that changed anything.
     fn play(&self, on: bool) -> Result<bool, String>;
+    /// Runs `text` over the dot display of `console`, as its tape names it,
+    /// or of all of them.
+    fn say(&self, text: &str, console: Option<&str>) -> Result<(), String>;
 }
 
 /// What a model reads after the plain tools' own words.
 pub(super) const TOLD: &str = " The song is open in the person's own window: they hear each change at once, can undo it \
      there, and may change things between your calls. `play` starts and stops the music: use it only \
-     when they ask for that.";
+     when they ask for that. `say` runs a short line over a console's dot display, where their \
+     eyes are while they play: what to listen for, whose turn it is, a word of encouragement. Not \
+     what you changed, which they hear.";
 
-/// The tool that only a window has.
-pub(super) static PLAY: Tool = Tool {
+/// The longest line for a display, in letters: about ten seconds of it.
+const LINE: usize = 48;
+
+/// The tools that only a window has.
+pub(super) static TOOLS: [&Tool; 2] = [&PLAY, &SAY];
+
+static PLAY: Tool = Tool {
     name: "play",
     title: "Play or stop",
     method: "play",
@@ -40,35 +50,75 @@ pub(super) static PLAY: Tool = Tool {
     plain: true,
 };
 
-pub(super) fn definition() -> Value {
+static SAY: Tool = Tool {
+    name: "say",
+    title: "Say a line",
+    method: "say",
+    doc: "Run a short line over a console's dot display in the person's window.",
+    hints: (false, false, true),
+    plain: true,
+};
+
+pub(super) fn definitions() -> [Value; 2] {
     let does = plain::word("What to do", &["play", "stop"]);
-    PLAY.described(closed(alloc::vec![("do", does)], &["do"]))
+    let line = "The line, at most 48 letters: English letters, digits and common marks.";
+    let console =
+        "Whose display, as its tape names it: GROOVER, MIXER, PLAYER 2... All without it.";
+    let said = alloc::vec![
+        ("text", plain::text(line)),
+        ("console", plain::text(console))
+    ];
+    [
+        PLAY.described(closed(alloc::vec![("do", does)], &["do"])),
+        SAY.described(closed(said, &["text"])),
+    ]
 }
 
 fn away(why: String) -> Error {
     Error::new(Code::Disabled, why)
 }
 
-/// Has the window play or stop.
-pub(super) fn play(
+/// Calls the window's own `tool`.
+pub(super) fn own(
     page: &dyn Page,
+    tool: &str,
     caller: &Caller,
     arguments: &[(String, Value)],
 ) -> Result<Value, Error> {
-    caller.may(PLAY.name, Scopes::EDIT)?;
+    caller.may(tool, Scopes::EDIT)?;
+    let text = if tool == SAY.name {
+        say(page, arguments)?
+    } else {
+        play(page, arguments)?
+    };
+    Ok(object(alloc::vec![("text", Value::from(text))]))
+}
+
+/// Has a display of the window, or all, say a line.
+fn say(page: &dyn Page, arguments: &[(String, Value)]) -> Result<&'static str, Error> {
+    let p = Params::new(arguments, &["text", "console"])?;
+    let text = p.string("text")?.unwrap_or_default().trim();
+    if text.is_empty() || text.chars().count() > LINE {
+        return Err(Error::params("text", "one line of 1 to 48 letters"));
+    }
+    page.say(text, p.string("console")?).map_err(away)?;
+    Ok("It runs over the display.")
+}
+
+/// Has the window play or stop.
+fn play(page: &dyn Page, arguments: &[(String, Value)]) -> Result<&'static str, Error> {
     let p = Params::new(arguments, &["do"])?;
     let on = match p.string("do")?.unwrap_or_default() {
         "play" => true,
         "stop" => false,
         _ => return Err(Error::params("do", "`play` or `stop`")),
     };
-    let text = match (page.play(on).map_err(away)?, on) {
+    Ok(match (page.play(on).map_err(away)?, on) {
         (true, true) => "It plays.",
         (true, false) => "It has stopped.",
         (false, true) => "It was playing already.",
         (false, false) => "It was not playing.",
-    };
-    Ok(object(alloc::vec![("text", Value::from(text))]))
+    })
 }
 
 /// Runs `edit` on the song as the window has it, and has the window take

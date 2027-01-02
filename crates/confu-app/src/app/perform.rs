@@ -73,13 +73,12 @@ impl App {
         {
             return self.refused(&e, now_ms);
         }
-        (self.speaker).say(&Text::TempoTapped.with(tempo), now_ms);
         true
     }
 
     /// Turns what the scenes mute on or off, and says which.
     pub(super) fn mute_scenes(&mut self, now_ms: f64) {
         let said = self.views.perform.mute_scenes();
-        self.speaker.say(said, now_ms);
+        self.messages.say(said, now_ms);
     }
 }

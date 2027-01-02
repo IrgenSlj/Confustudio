@@ -145,6 +145,7 @@ impl Window {
             "elsewhere" => "The groovebox's keys are not on the screen. Ask the person to go to \
                             the GROOVER, or to press it themselves."
                 .into(),
+            "unsaid" => format!("The display stays as it is: {why}"),
             "unheard" => "The window did not follow. Ask the person to press it themselves.".into(),
             _ if why.is_empty() => "Nothing changed: the window did not take it.".into(),
             _ => format!("Nothing changed: the window did not take it. It says: {why}"),
@@ -218,6 +219,14 @@ impl Page for Window {
     fn play(&self, on: bool) -> Result<bool, String> {
         let (said, _) = self.ask("play", vec![("on".into(), Value::Bool(on))])?;
         Ok(!said.contains_key("was"))
+    }
+
+    fn say(&self, text: &str, console: Option<&str>) -> Result<(), String> {
+        let fields = vec![
+            ("text".into(), Value::from(text)),
+            ("console".into(), Value::from(console.unwrap_or_default())),
+        ];
+        self.ask("say", fields).map(|_| ())
     }
 }
 

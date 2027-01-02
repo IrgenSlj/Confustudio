@@ -372,7 +372,6 @@ fn midi_clock_in_the_song_follows_one_device() {
     d.engine.receive_midi(1, 0, &[0xFC]);
     beats(&mut d, 2);
     assert_eq!(state(&d), State::Stopped);
-    let says = d.status().expect("it says that it stopped");
-    assert!(says.contains("150"), "the gear's tempo: {says}");
+    assert_eq!(d.engine.tempo().round(), 150.0, "the gear's tempo");
     assert_eq!(*d.app.session().project(), song, "nothing of it is saved");
 }

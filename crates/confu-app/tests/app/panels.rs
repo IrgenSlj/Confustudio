@@ -18,11 +18,6 @@ fn beats_stand_out_and_only_the_dot_display_moves() {
         .collect();
     let bar = [(1, "1.1"), (5, "1.2"), (9, "1.3"), (13, "1.4")].map(|(n, b)| (n, b.to_owned()));
     assert_eq!(beats, bar);
-    let session = d.app.session();
-    let tempo = (session.project().song(session.cue().song))
-        .expect("a song")
-        .tempo;
-    let play = Text::PlayAt.with(tempo.round());
     // Frames that ask for the next at once, from the pointer coming over
     // the gear until a third of a second on.
     let gear = d.centre(Text::ShowSettings.name());
@@ -40,11 +35,12 @@ fn beats_stand_out_and_only_the_dot_display_moves() {
     let column = 1000.0 / speaker::SPEED;
     d.hear(0);
     d.tap(Text::Play.name());
-    assert_eq!(d.said(), Some(play.clone()));
+    d.tap(Text::Confu.name());
+    assert_ne!(d.said().as_deref(), Some(""), "a greeting");
     assert!(d.again.is_some_and(|ms| ms <= column), "a column at a time");
     d.hear(d.sixteenth() / 2);
     assert_eq!(d.app.pulses(), 1, "the downbeat's kick rings");
-    d.later(6000.0);
+    d.later(8000.0);
     // A frame for the engine's figure going stale, then rest.
     assert_eq!(d.said(), Some(String::new()), "gone by");
     assert!(
@@ -58,7 +54,9 @@ fn beats_stand_out_and_only_the_dot_display_moves() {
     d.app.transport(Input::Stop);
     d.frame(Vec::new());
     d.tap(Text::Play.name());
-    assert_eq!(d.said(), Some(play.clone()));
+    d.tap(Text::Confu.name());
+    let greeting = d.said();
+    assert_ne!(greeting.as_deref(), Some(""));
     // A frame for Play turning Pause, then nothing until the hold ends.
     d.frame(Vec::new());
     let held = speaker::MESSAGE_HOLD_MS - 100.0;
@@ -72,8 +70,9 @@ fn beats_stand_out_and_only_the_dot_display_moves() {
         d.hear(d.sixteenth() * 4);
     }
     assert_eq!(d.app.pulses(), pulses, "no ring for a bar of kicks");
-    assert_eq!(d.status(), Some(play), "still reads out");
-    d.later(speaker::MESSAGE_HOLD_MS);
+    assert_eq!(d.status(), greeting, "still reads out");
+    // In two pieces at most.
+    d.later(2.0 * speaker::MESSAGE_HOLD_MS);
     assert_eq!(d.said(), Some(String::new()));
     assert!(
         d.again.is_some_and(|ms| ms > 10_000.0),

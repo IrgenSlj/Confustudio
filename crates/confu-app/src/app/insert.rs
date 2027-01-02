@@ -145,7 +145,7 @@ mod tests {
     use crate::action::Action;
     use crate::control::{Param, Sideways, Target};
     use confu_song::{Chain, Command, Project, SampleRef, TopologyEdit};
-    use confu_surface::{Hold, Out, Point, Policy};
+    use confu_surface::{Hold, Out, Point, Policy, SLOP};
 
     /// A pedal's knob drawn as the control 7, a hundredth a point.
     fn knob(app: &mut App) -> Param {
@@ -193,8 +193,12 @@ mod tests {
             owner: 7,
             at: at(100.0),
         };
-        let up = |y| Out::Move { hold, at: at(y) };
-        app.grip(vec![begin, up(95.0), up(80.0), Out::End { hold }], 10.0);
+        // The way until it turns goes on top.
+        let up = |y| Out::Move {
+            hold,
+            at: at(y - SLOP),
+        };
+        app.grip(vec![begin, up(100.0), up(80.0), Out::End { hold }], 10.0);
         let turned = stands(&mut app);
         assert!((turned - rest - 0.2).abs() < 1e-6, "{rest} to {turned}");
         app.locking = None;

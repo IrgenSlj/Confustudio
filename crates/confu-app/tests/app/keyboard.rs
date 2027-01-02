@@ -47,7 +47,7 @@ fn chromatic_makes_a_melodic_tracks_pads_keys() {
     d.focus_track("Bass");
     let pads = d.pads();
     d.tap(Text::ChromaticPads.name());
-    assert_eq!(d.said(), Some(Text::KeysSaid.name().to_owned()));
+    d.frame(Vec::new());
     let keys = d.keys();
     assert_eq!(keys.len(), 16);
     // The lowest key bottom left.
@@ -67,7 +67,7 @@ fn chromatic_makes_a_melodic_tracks_pads_keys() {
     d.focus_track("Bass");
     assert_eq!(d.keys().len(), 16, "the mode stays");
     d.tap(Text::ChromaticPads.name());
-    assert_eq!(d.said(), Some(Text::StepsSaid.name().to_owned()));
+    d.frame(Vec::new());
     assert!(d.keys().is_empty());
 
     let mut d = Driver::with(in_a_minor(Project::legacy_factory()), d.window);
@@ -120,7 +120,7 @@ fn a_key_plays_while_held_and_chords_play_three() {
     assert_eq!(on.len(), 1);
     let (slot, struck, pitch, velocity) = on[0];
     assert!(struck && (pitch + 1.0).abs() < 1e-6 && (velocity - 0.8).abs() < 1e-6);
-    assert_eq!(d.said(), Some(Text::NoteSaid.with("C3")));
+    assert_eq!(d.said().as_deref(), Some(""), "the key shows its note");
     d.idle(300.0);
     assert!(d.sent().is_empty(), "held");
     d.fingers(&[(5, Phase::Up, low)]);
@@ -128,7 +128,7 @@ fn a_key_plays_while_held_and_chords_play_three() {
     assert!(!d.can_undo(), "playing is no edit");
 
     d.tap(Text::Chords.name());
-    assert_eq!(d.said(), Some(Text::ChordsOn.name().to_owned()));
+    d.frame(Vec::new());
     assert_eq!(d.key_at(low), Text::PlayChord.with("C3"));
     d.sent();
     d.fingers(&[(6, Phase::Down, low)]);
@@ -198,7 +198,6 @@ fn roll_chord_key_picks_the_chord_by_a_drag_and_a_tap_turns_it_on_and_off() {
     assert_eq!(plays(&mut d, 12), [0, 4, 7]);
 
     d.tap(name);
-    assert_eq!(d.said().as_deref(), Some(Text::ChordsOff.name()));
     assert_eq!(plays(&mut d, 12), [0]);
     d.tap(name);
     assert_eq!(plays(&mut d, 12), [0, 4, 7], "the chord it had");
@@ -277,19 +276,13 @@ fn hold_latches_keys_until_it_goes_off() {
 #[test]
 fn the_keyboard_mutes_and_solos_the_focused_track_at_once() {
     let mut d = Driver::new();
-    let (first, second) = {
-        let tracks = d.app.session().project().tracks();
-        (tracks[0].name.clone(), tracks[1].name.clone())
-    };
     d.key("KeyM", Modifiers::SHIFT);
     assert_eq!((d.silent(0), d.silent(1)), (true, false));
-    assert_eq!(d.said(), Some(Text::MuteSaid.with(&first)));
+    assert_eq!(d.said().as_deref(), Some(""), "its key shows it");
     d.key("Digit2", Modifiers::NONE);
     d.key("KeyS", Modifiers::SHIFT);
-    assert_eq!(d.said(), Some(Text::SoloSaid.with(&second)));
     assert_eq!((d.silent(0), d.silent(1), d.silent(2)), (true, false, true));
     d.key("KeyS", Modifiers::SHIFT);
-    assert_eq!(d.said(), Some(Text::OnSaid.with(&second)));
     assert!(!d.silent(0), "a solo cleared the mute");
     assert!(!d.silent(2), "and every track plays again");
 

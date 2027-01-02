@@ -153,9 +153,6 @@ fn tapping_a_band_member_wakes_the_screen_on_its_track() {
     assert!(!d.shows(wake), "the tap wakes it");
     let picked = d.app.session().selection().track();
     assert_eq!(picked, Some(tracks[3].seq), "on the middle member's track");
-    let named = format!("{} UP FRONT", tracks[3].name.to_uppercase());
-    assert_eq!(named, "HAT UP FRONT");
-    assert_eq!(d.said().as_deref(), Some(named.as_str()));
     assert!(embers(&d) > 0, "a ring goes out");
     d.later(500.0);
     assert_eq!(embers(&d), 0, "and fades");
