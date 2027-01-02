@@ -227,6 +227,12 @@ pub trait Module: Send {
         1.0
     }
 
+    /// How far a module that turns down low, mid and high apart holds each
+    /// back, in decibels. None for any other.
+    fn display_cuts(&self) -> [f32; 3] {
+        [0.0; 3]
+    }
+
     /// The signatures the song plays through, whenever they may have
     /// changed. A module that keeps bars reads them; any other ignores it.
     fn follow_meter(&mut self, meter: &Meter) {

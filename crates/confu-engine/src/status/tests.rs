@@ -101,7 +101,8 @@ fn the_notes_heard_keep_to_their_room() {
 fn gains(list: &[(u16, f32)]) -> Gains {
     let mut gains = Gains::default();
     for &(slot, gain) in list {
-        assert!(gains.push(Gain { slot, gain }));
+        let cuts = if slot == 4 { [6, 0, MOST_CUT] } else { [0; 3] };
+        assert!(gains.push(Gain { slot, cuts, gain }));
     }
     gains
 }
@@ -229,7 +230,9 @@ fn the_levels_keep_to_their_room_and_a_clip_is_never_none() {
 fn the_gains_keep_to_their_room_and_one_not_reported_is_at_rest() {
     let mut full = Gains::default();
     for slot in 0..GAINS as u16 {
-        assert!(full.push(Gain { slot, gain: 0.5 }));
+        let cuts = [slot as u8, 1, 2];
+        let gain = 0.5;
+        assert!(full.push(Gain { slot, cuts, gain }));
     }
     assert!(!full.push(Gain::default()), "full");
     let status = Status {
@@ -241,6 +244,9 @@ fn the_gains_keep_to_their_room_and_one_not_reported_is_at_rest() {
     bytes[GAIN_COUNT_AT] = 0xff;
     assert_eq!(Status::decode(&bytes), Some(status));
     assert_eq!([0, 31, 32].map(|slot| full.of(slot)), [0.5, 0.5, 1.0]);
+    assert_eq!([31, 32].map(|slot| full.cuts(slot)), [[31, 1, 2], [0; 3]]);
+    let told = [-1.0, 0.4, 0.6, 12.2, 90.0].map(cut);
+    assert_eq!(told, [0, 0, 1, 12, MOST_CUT], "whole decibels");
 }
 
 #[test]

@@ -39,8 +39,11 @@
 //! |        | `f32` peak: how loud each mixer channel and return   |
 //! |        | was since the last report; the rest 0                |
 //! | 764    | `u16` gains reported, at most [`GAINS`]; `u16` zero  |
-//! | 768    | [`GAINS`] × `u16` slot, `u16` zero, `f32` gain: what |
-//! |        | turns the sound down now, and to what; the rest 0    |
+//! | 768    | [`GAINS`] × `u16` slot, `u16` cuts, `f32` gain: what |
+//! |        | turns the sound down now, and to what; the rest 0.   |
+//! |        | The cuts are low, mid and high, five bits each from  |
+//! |        | the lowest, in whole decibels: 0 but for a module    |
+//! |        | that turns its bands down apart                      |
 //! | 1024   | `u16` slot of the module watched; `u16` its bands,   |
 //! |        | [`SPECTRUM_BANDS`], or 0 when none is                |
 //! | 1028   | [`SPECTRUM_BANDS`] × `u8` how loud it is now, from   |
@@ -287,8 +290,22 @@ pub struct Level {
 pub struct Gain {
     /// The module's slot.
     pub slot: u16,
+    /// The decibels it holds low, mid and high back by (its
+    /// `display_cuts`), each at most [`MOST_CUT`].
+    pub cuts: [u8; 3],
     /// What it multiplies the sound by (its `display_gain`), under 1.
     pub gain: f32,
+}
+
+/// The most decibels a band is reported held back by.
+pub const MOST_CUT: u8 = 31;
+/// The bits of a band's cut.
+const CUT_BITS: u16 = 5;
+
+/// A band held back by `db`, as it is reported.
+#[must_use]
+pub fn cut(db: f32) -> u8 {
+    (db + 0.5).clamp(0.0, f32::from(MOST_CUT)) as u8
 }
 
 /// The count of clips after one more: from 1 again after 255, so 0 is
@@ -361,6 +378,13 @@ impl Gains {
     pub fn of(&self, slot: u16) -> f32 {
         let at = self.as_slice().iter().find(|g| g.slot == slot);
         at.map_or(1.0, |g| g.gain)
+    }
+
+    /// The decibels it holds low, mid and high back by: 0 at rest.
+    #[must_use]
+    pub fn cuts(&self, slot: u16) -> [u8; 3] {
+        let at = self.as_slice().iter().find(|g| g.slot == slot);
+        at.map_or([0; 3], |g| g.cuts)
     }
 }
 
@@ -629,6 +653,10 @@ impl Status {
         for (i, at) in gains.iter().enumerate() {
             let to = GAINS_AT + i * GAIN_LEN;
             put(to, &at.slot.to_le_bytes());
+            let cuts = (at.cuts.iter().rev()).fold(0u16, |bits, &cut| {
+                bits << CUT_BITS | u16::from(cut.min(MOST_CUT))
+            });
+            put(to + 2, &cuts.to_le_bytes());
             put(to + 4, &at.gain.to_le_bytes());
         }
         if let Some(bands) = &self.bands {
@@ -724,6 +752,10 @@ impl Status {
             let at = GAINS_AT + i * GAIN_LEN;
             gains.push(Gain {
                 slot: u16::from_le_bytes([b[at], b[at + 1]]),
+                cuts: {
+                    let bits = u16::from_le_bytes([b[at + 2], b[at + 3]]);
+                    [0, 1, 2].map(|band| (bits >> (band * CUT_BITS)) as u8 & MOST_CUT)
+                },
                 gain: f32_at(at + 4),
             });
         }

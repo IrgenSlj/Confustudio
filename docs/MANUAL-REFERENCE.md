@@ -272,6 +272,18 @@ song. Set **Rate** and **Depth**.
 - The sound stays as loud wherever it stands, and it keeps moving while the
   song is stopped, for playing live.
 
+### Coalition
+
+A multiband compressor: it holds back the **Low**, **Mid** and **High** of a
+sound apart, each only when it grows loud.
+
+<!-- more -->
+
+- A knob sets how much its band is held back. At 0% it does nothing.
+- The lamps under each knob show how far that band is turned down now, two
+  decibels a lamp.
+- **Level** makes up for what the sound lost.
+
 ## The 16 drums
 
 A [kit on one track](MANUAL-INSTRUMENTS.md#a-kit-on-one-track) has these drums, made

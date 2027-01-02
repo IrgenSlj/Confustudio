@@ -88,7 +88,8 @@ impl Consoles<'_> {
         let head = Rect::from_min_max(head.min + vec2(WORDMARK_INSET, 0.0), head.max);
         let row = egui::Layout::left_to_right(egui::Align::Center);
         let actions = &mut self.asks.actions;
-        band(ui, head, row, |ui| wordmark(ui, tokens, actions));
+        crate::relief::press(ui.painter(), tokens, chassis.device, bench.product);
+        band(ui, head, row, |ui| wordmark(ui, actions));
         speaker(ui, &chassis, tokens, bench, &mut self.voice, actions);
         match (bench.product, slot) {
             (Product::Gb1, _) => self.groovebox(ui, bench, &chassis, &cx),
@@ -188,7 +189,8 @@ impl Consoles<'_> {
         crate::side::track_pads(ui, chassis, keys.playing(), tokens, &mut asks.actions);
         let area = over.is_none().then_some(views.area);
         let mut side = |ui: &mut Ui| {
-            let state = (area, open, cx.trips.rack());
+            let shared = bench.setup.is_none() && bench.set.next_of_kind().is_some();
+            let state = (area, open, cx.trips.rack(), shared);
             crate::side::show(ui, chassis, state, tokens, &mut asks.actions)
         };
         // Above a drawer's veil, so the tabs stay in reach.

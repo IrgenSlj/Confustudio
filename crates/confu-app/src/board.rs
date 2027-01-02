@@ -404,7 +404,7 @@ mod tests {
             .map(|c| c.get("name").and_then(Value::as_str).expect("a name"))
             .collect();
         let mut keys = want.clone();
-        keys.push("Panama Automatic");
+        keys.extend(["Panama Automatic", "Coalition"]);
         keys.push(Text::CloseEffectList.name());
         // The presets' at the foot of the rack.
         keys.extend([Text::ExportPresets.name(), Text::ImportPresets.name()]);

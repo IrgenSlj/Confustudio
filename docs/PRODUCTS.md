@@ -65,8 +65,12 @@ products on the bench together: up to four decks (PL-1s, GB-1s, or both)
 
 ## The studio
 
-- **The wordmark.** CONFUstudio is the logo on every device. A tap
+- **The wordmark.** CONFU is pressed into every body and the second word,
+  STUDIO, PLAYER or MIXER, engraved beside it as an outline. Both are
+  light-and-shade prints over the body's own colour (`relief.rs`). A tap
   switches the look; a hold switches full screen.
+- **The speaker.** A plate level with the body: one thin line, one light
+  point under its foot, and the holes the LEDs light.
 - **The bench.** It opens on GB-1. The bar above the device is a row of
   paper tapes on the background, centred on the console: one for each
   kind in the set, then a **+**. They carry the names people use, never
@@ -78,15 +82,20 @@ products on the bench together: up to four decks (PL-1s, GB-1s, or both)
   grip moves a tape past the others, and its devices along the row; the
   mixer's channels stay as they are. What is in view is view state, never
   song data.
-- **The left edge.** Two plates stand out past the device's left, a black
-  key in each. With two or more of a kind in the set, the one beside the
-  screen, as tall, reads the kind and its letters or numbers upward, the
-  one on show bright over 70% of the key and the other dim over the rest;
-  a press brings up the next. A small square key at its
-  top shows two side by side, under one tape that names both, GROOVER
-  A + B; then one key, MINIMIZE, goes back to the one that was on show. A
-  whole setup shows no such key. On GB-1 the other, beside the track
-  keys, is SELECT / PLAY, shared out the same way.
+- **The right edge.** Everything that stands out past the device is on its
+  right; nothing is past its left. From the top: the gear; with two or
+  more of a kind in the set, the black switch key; on GB-1 the PROJECT
+  tab, the loop sign, the other tabs, FX and the play sign. The switch
+  reads the kind and its letters or numbers downward, the one on show
+  bright over 70% of the key and the other dim over the rest; a press
+  brings up the next. A small square key at its top shows two side by
+  side, under one tape that names both, GROOVER A + B; then one key,
+  MINIMIZE, goes back to the one that was on show. A whole setup shows no
+  such key.
+- **The two signs.** LEDs on a black body. The loop sign is a closed red
+  band while the pattern repeats and a green arrow down while the song
+  plays on. The play sign is a triangle, green while the track pads play
+  and gray while they select.
 - **Skins.** A second console of a kind takes the next letter or number and
   the next skin, a sheet of colours for the bright look and one for the
   dark (`assets/skins/`), and keeps it while it stays in the set. The

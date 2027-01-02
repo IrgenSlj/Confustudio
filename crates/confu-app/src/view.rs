@@ -294,9 +294,9 @@ pub const FULL_HOLD_S: f64 = 0.5;
 
 /// The name, its two words two keys: CONFU brings the device home and,
 /// held, switches full screen on its release (a page may only do it in
-/// the gesture); studio switches the look.
-fn wordmark(ui: &mut Ui, tokens: &Tokens, actions: &mut Vec<Action>) {
-    let ink = colour(tokens.colours.ink);
+/// the gesture); studio switches the look. The [relief](crate::relief)
+/// under them is what shows.
+fn wordmark(ui: &mut Ui, actions: &mut Vec<Action>) {
     ui.scope(|ui| {
         ui.spacing_mut().item_spacing.x = 0.0;
         ui.spacing_mut().button_padding.x = 0.0;
@@ -305,7 +305,7 @@ fn wordmark(ui: &mut Ui, tokens: &Tokens, actions: &mut Vec<Action>) {
             let word = egui::RichText::new(text.name())
                 .size(WORDMARK_SIZE)
                 .family(egui::FontFamily::Name(face.into()))
-                .color(ink);
+                .color(egui::Color32::TRANSPARENT);
             let r = tip(ui.add(egui::Button::new(word).frame(false)), text);
             if text == Text::Confu && held(ui, &r, FULL_HOLD_S) {
                 actions.push(Action::Full);
@@ -407,13 +407,17 @@ fn speaker(
     };
     let look = &tokens.speaker;
     let painter = ui.painter();
-    paint::rounded_box(
-        painter,
-        housing,
+    // A flat plate, level with the body: a thin line round it, and a point
+    // of light under its foot alone, as the plate may be clear.
+    let foot = painter.with_clip_rect(painter.clip_rect().with_min_y(housing.bottom()));
+    foot.rect_filled(
+        housing.translate(vec2(0.0, 1.0)),
         SPEAKER_CORNERS,
-        look.face,
-        &tokens.shadows.well,
+        colour(look.foot),
     );
+    let line = egui::Stroke::new(1.0, colour(look.line));
+    let inside = egui::StrokeKind::Inside;
+    painter.rect(housing, SPEAKER_CORNERS, colour(look.face), line, inside);
     paint::moved(ui, swell, |ui| {
         panel.paint(ui.painter(), insert.min, GRILLE_CORNERS, look);
     });

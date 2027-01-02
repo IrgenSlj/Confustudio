@@ -111,7 +111,7 @@ pub const KEYS: usize = 4;
 pub const SIDE: usize = 6;
 /// A side key's width, and between the side keys.
 pub(crate) const SIDE_WIDTH: f32 = 36.0;
-const SIDE_GAP: f32 = 8.0;
+const SIDE_GAP: f32 = 4.0;
 
 /// Screws: their insets from each corner, and their slots' turns in
 /// degrees. The lower right one stands clear of the round corner.
@@ -120,7 +120,7 @@ const SCREWS: [(f32, f32); 4] = [(10.0, 18.0), (10.0, 72.0), (10.0, 105.0), (18.
 const SCREW: f32 = 12.0;
 
 /// Around the speaker's grille inside its housing, the same on every side.
-const SPEAKER_PAD: Vec2 = vec2(10.0, 10.0);
+const SPEAKER_PAD: Vec2 = vec2(11.0, 10.0);
 /// The head's room the wordmark keeps, left of the speaker's housing.
 const WORDMARK_ROOM: f32 = 358.0;
 /// The fewest holes across a speaker has: eight letters of five dots and
@@ -256,11 +256,11 @@ impl Chassis {
         let x = self.device.right();
         let out = x + SIDE_WIDTH + self.wider;
         let key = |top: f32, bottom: f32| Rect::from_min_max(pos2(x, top), pos2(out, bottom));
-        let (top, bottom) = (self.under.top(), self.middle.bottom());
+        let (top, bottom) = (self.middle.top(), self.middle.bottom());
         let n = (SIDE - 1) as f32;
         let height = (bottom - top - (n - 1.0) * SIDE_GAP) / n;
         std::array::from_fn(|i| match i {
-            0 => key(self.screen.top(), top - SIDE_GAP),
+            0 => key(self.screen.top(), self.screen.bottom()),
             i => {
                 let y = top + (i - 1) as f32 * (height + SIDE_GAP);
                 key(y, y + height)
@@ -384,8 +384,8 @@ mod tests {
     #[test]
     fn the_speaker_stands_at_the_heads_right_over_its_edges() {
         let c = Chassis::of(Rect::from_min_size(Pos2::ZERO, DEVICE));
-        let (housing, grille) = c.speaker(vec2(546.0, 77.0));
-        assert_eq!(housing.size(), vec2(566.0, 97.0), "as wide a rim all round");
+        let (housing, grille) = c.speaker(vec2(544.0, 72.0));
+        assert_eq!(housing.size(), vec2(566.0, 92.0), "a rim all round");
         assert_eq!(housing.right(), c.head.right());
         assert_eq!(housing.center().y, c.head.center().y);
         assert_eq!(grille.center(), housing.center());
@@ -402,8 +402,8 @@ mod tests {
         let keys = c.side();
         let near = |a: f32, b: f32| (a - b).abs() < 1e-3;
         assert_eq!(keys[0].top(), c.screen.top(), "beside the screen");
-        assert!(near(keys[1].top() - keys[0].bottom(), SIDE_GAP));
-        assert_eq!(keys[1].top(), c.under.top());
+        assert_eq!(keys[0].bottom(), c.screen.bottom());
+        assert_eq!(keys[1].top(), c.middle.top(), "beside the pads");
         assert!(near(keys[SIDE - 1].bottom(), c.middle.bottom()), "{keys:?}");
         for pair in keys[1..].windows(2) {
             assert!(near(pair[0].height(), pair[1].height()), "{pair:?}");
@@ -424,6 +424,6 @@ mod tests {
         assert_eq!(span(c.strip), [1219.0, 1312.0]);
         assert_eq!([c.screen.left(), c.screen.right()], [28.0, 952.0]);
         let tabs = c.side().map(span);
-        assert!((tabs[2][0] - 661.8).abs() < 1e-3, "{tabs:?}");
+        assert!((tabs[2][0] - 754.6).abs() < 1e-3, "{tabs:?}");
     }
 }

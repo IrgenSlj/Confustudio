@@ -163,3 +163,55 @@ fn partizan_turns_the_bass_down_and_its_lamps_show_it() {
     d.hear(d.sixteenth());
     assert_eq!(reading(&d, &lamps), 0.0, "off, it turns nothing down");
 }
+
+/// `mixer.master-dynamics`: the master board offers Coalition, puts it
+/// before the limiter, and each of its three rows of lamps follows its own
+/// band; switched off, they all rest.
+#[test]
+fn mixer_master_dynamics_coalition_shows_each_bands_cut_on_the_master() {
+    let mut d = Driver::sized(WIDE);
+    d.key("Digit0", Modifiers::NONE);
+    d.key("KeyT", Modifiers::NONE);
+    d.key("Space", Modifiers::NONE);
+    d.frame(Vec::new());
+    press(&mut d, Text::AddEffect.name());
+    // The last of the cards, out of sight until they scroll.
+    let card = d.centre("Delay");
+    d.wheel(card, vec2(0.0, -2_000.0));
+    d.frame(Vec::new());
+    press(&mut d, "Coalition");
+    let chain = d.app.session().project().topology().master.clone();
+    assert_eq!(chain.last().map(|b| b.module), Some("confu.multiband"));
+    let band = |band: Text| {
+        let of = Text::GainReductionOf.with("Coalition");
+        format!("{of}, {}", band.name())
+    };
+    let bands = [Text::SlLow, Text::SlMid, Text::SlHigh];
+    let hear = |d: &mut Driver| {
+        let mut most = [0.0_f64; 3];
+        for _ in 0..16 {
+            d.hear(d.sixteenth());
+            for (most, name) in most.iter_mut().zip(bands) {
+                *most = most.max(reading(d, &band(name)));
+            }
+        }
+        most
+    };
+    assert_eq!(hear(&mut d), [0.0; 3], "at rest");
+    let low = d.centre("Low");
+    d.wheel(low, vec2(0.0, 4_000.0));
+    let [low, mid, high] = hear(&mut d);
+    assert!(low >= 2.0 && [mid, high] == [0.0; 2], "{low} {mid} {high}");
+    let high = d.centre("High");
+    d.wheel(high, vec2(0.0, 4_000.0));
+    let [low, mid, high] = hear(&mut d);
+    assert!(
+        low >= 2.0 && mid == 0.0 && high >= 1.0,
+        "{low} {mid} {high}"
+    );
+    press(&mut d, &Text::OnSaid.with("Coalition"));
+    d.hear(4_800);
+    for name in bands {
+        assert_eq!(reading(&d, &band(name)), 0.0, "off");
+    }
+}

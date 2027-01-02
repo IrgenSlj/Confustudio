@@ -138,6 +138,10 @@ groups! {
         marine_deep: Colour = "marine-deep",
         marine: Colour = "marine",
         marine_led: Colour = "marine-led",
+        sign_go: Colour = "sign-go",
+        sign_loop: Colour = "sign-loop",
+        sign_off: Colour = "sign-off",
+        sign_bed: Colour = "sign-bed",
         orange_deep: Colour = "orange-deep",
         orange: Colour = "orange",
         orange_led: Colour = "orange-led",
@@ -286,10 +290,13 @@ groups! {
         ease_decay: Curve = "ease-decay",
     }
 
-    /// The speaker: its housing's face, its holes' bore, lip and lit rim,
-    /// and its LEDs' lens and hot core.
+    /// The speaker: its plate's face, the line round it and the light under
+    /// its foot, its holes' bore, lip and lit rim, and its LEDs' lens and
+    /// hot core.
     Speaker {
         face: Colour = "speaker-face",
+        line: Colour = "speaker-line",
+        foot: Colour = "speaker-foot",
         hole: Colour = "speaker-hole",
         lip: Colour = "speaker-lip",
         rim: Colour = "speaker-rim",

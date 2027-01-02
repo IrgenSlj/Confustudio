@@ -59,6 +59,7 @@ pub fn name(send: usize, pedal: Option<&Block>) -> String {
     let short = match pedal.module {
         "confu.ensemble" => Text::ShortEnsemble,
         "confu.autopan" => Text::ShortAutopan,
+        "confu.multiband" => Text::ShortMultiband,
         "confu.saturator" => Text::ShortSaturator,
         "confu.overdrive" => Text::ShortOverdrive,
         "confu.distortion" => Text::ShortDistortion,
@@ -134,7 +135,7 @@ mod tests {
             assert!(captions.iter().all(|c| c.len() <= 5), "{captions:?}");
             assert_ne!(captions[0], captions[1]);
         }
-        assert_eq!(seen.len(), 13);
+        assert_eq!(seen.len(), 14);
         assert_eq!(super::name(2, None), "Return C");
         assert_eq!(free(&project), Some(2));
     }

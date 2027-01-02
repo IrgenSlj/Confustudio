@@ -187,7 +187,11 @@ fn show(
         Form::Short => 1.0,
     };
     let titled = (place(TITLE_X, top), under, scale);
-    pen.title(titled, [title, face.kind.name()], worn.then_some(face.coat));
+    pen.title(
+        titled,
+        [title, face.kind.name()],
+        worn.then_some(face.plate.unwrap_or(face.coat)),
+    );
     let group = crate::node::node(ui, rect.intersect(clip), name, (Role::Group, name));
     if laid.footswitch.is_none() {
         let always = Text::LimiterLast.name();
@@ -205,7 +209,14 @@ fn show(
         light,
     };
     if let Some(top) = laid.lamps {
-        lamps::show(ui, (place(0.0, top), u, clip), (cx, block, name), light);
+        let at = (place(0.0, top), u, clip);
+        match block.module {
+            "confu.multiband" => {
+                let over = [0, 1, 2].map(|n| laid.knobs[n].at[0] + laid.knobs[n].size / 2.0);
+                lamps::bands(ui, at, (cx, block, name), over, light);
+            }
+            _ => lamps::show(ui, at, (cx, block, name), light),
+        }
     }
     if let Some(top) = laid.screen {
         let at = (place(0.0, top), u, clip);

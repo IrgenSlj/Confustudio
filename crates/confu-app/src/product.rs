@@ -267,7 +267,7 @@ mod tests {
         assert_eq!(cols(Product::Pl1), Some(Grille::WIDE.cols));
         // Too short to read a word, the narrowest mixers have none.
         let mixers = [1, 2, 3, 4].map(|n| cols(Product::Mx1(n)));
-        assert_eq!(mixers, [None, None, Some(59), Some(78)]);
+        assert_eq!(mixers, [None, None, Some(51), Some(68)]);
     }
 
     #[test]

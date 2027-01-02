@@ -1,15 +1,13 @@
-//! The side tabs out past the device's right edge, design round 3: the
-//! Project tab beside the screen, then Sequencer, Mixer, Roll and
-//! Automation beside the strip and the pads, then the FX key, F over X on
-//! red, which opens the effects rack. Each tab is hatched in relief lines; the one
-//! whose view shows is dark with an accent line down its inner edge. Past
-//! the left edge two dark plates, lower than the device, carry black keys: the next deck of
-//! the same kind beside the screen, loop or song beside the performance
-//! strip, and select or play beside the track keys.
+//! The right edge, EDGE-01: the console switch and the Project tab beside
+//! the screen, the loop sign beside the performance strip, then Sequencer,
+//! Roll, Mixer, Automation and FX, F over X on red, beside the pads, and
+//! the play sign beside the track keys. Each tab is hatched in relief
+//! lines; the one whose view shows is dark with an accent line down its
+//! inner edge. The signs are LEDs on black plates, as tall as the panel
+//! they stand by. Nothing stands past the left edge.
 
 use core::f32::consts::{FRAC_PI_2, FRAC_PI_4};
 
-use confu_widgets::paint;
 use confu_widgets::print::Hatched;
 use confu_widgets::strings::Text;
 use confu_widgets::style::colour;
@@ -29,6 +27,10 @@ use crate::set::Set;
 use crate::stage::Shows;
 use crate::trips::{self, Lamp};
 
+mod signs;
+
+pub use signs::{looping, track_pads};
+
 /// The tabs, top to bottom, and the view each brings up.
 const TABS: [(Area, Text); SIDE - 1] = [
     (Area::Project, Text::ShowProject),
@@ -42,29 +44,27 @@ const TABS: [(Area, Text); SIDE - 1] = [
 const CORNERS: CornerRadius = CornerRadius {
     nw: 0,
     sw: 0,
-    ne: 3,
-    se: 12,
+    ne: 4,
+    se: 14,
 };
-/// A tab's name: 14 points, its letters this much of that apart.
-pub(crate) const NAME: f32 = 14.0;
+/// A tab's name, and its letters this much of that apart.
+const SLIM_NAME: f32 = 11.6;
+const SLIM_TRACKING: f32 = 0.025;
+/// A side tab and a sign to the eye; the finger has all of the tab.
+const SLIM: f32 = OUT;
 pub(crate) const TRACKING: f32 = 0.08;
 /// The accent line down a lit tab's inner edge, and the dark one down the
 /// FX key's while the rack is open.
 const LINE: f32 = 2.5;
 /// The FX key's white letters, a line of this many letters apart.
-const LETTER: f32 = 23.0;
+const LETTER: f32 = 16.0;
 const LEADING: f32 = 0.9;
-/// The plates on the left: how wide, how far in their well is, and the
-/// keys in it, a square one and a gap above the long one.
-const PLATE: f32 = 34.5;
-const WELL: f32 = 4.0;
-const KEY_INSET: Vec2 = vec2(1.75, 1.75);
+/// The gap between the console switch's square key and its long one.
 const EXPAND_GAP: f32 = 0.5;
 /// The part of a key's length its lit word has, the part of that a word
-/// fills, and the largest type for the key's width.
+/// fills.
 const ON: f32 = 0.7;
 const FILL: f32 = 0.84;
-const TALLEST: f32 = 0.96;
 /// How strong a word that is off is; a lit one's glow and how far it
 /// spreads.
 const DIM: f32 = 0.45;
@@ -74,16 +74,20 @@ const GLOW_WIDE: f32 = 2.0;
 const FAULT: f32 = 12.0;
 
 /// Draws the side tabs, the one of `area` lit; a tab pressed brings up its
-/// view, the FX key
-/// opens or shuts the rack. Returns the FX key's id.
+/// view, the FX key opens or shuts the rack. Where the screen's side is
+/// `shared` with the [`switch`], the first has its lower half. Returns the
+/// FX key's id.
 pub fn show(
     ui: &Ui,
     chassis: &Chassis,
-    (area, open, fault): (Option<Area>, Panels, Option<Lamp>),
+    (area, open, fault, shared): (Option<Area>, Panels, Option<Lamp>, bool),
     tokens: &Tokens,
     actions: &mut Vec<Action>,
 ) -> egui::Id {
-    let keys = chassis.side();
+    let mut keys = chassis.side();
+    if shared {
+        keys[0].min.y = keys[0].center().y + 2.0;
+    }
     for ((view, text), rect) in TABS.into_iter().zip(keys) {
         if tab(ui, rect, (text, Some(view) == area), chassis, tokens) {
             actions.push(Action::Area(view));
@@ -100,47 +104,7 @@ pub fn show(
     r.id
 }
 
-/// The key left of the track pads: whether a track key selects its track
-/// or plays it too, the one of the two that is on lit.
-pub fn track_pads(
-    ui: &Ui,
-    chassis: &Chassis,
-    play: bool,
-    tokens: &Tokens,
-    actions: &mut Vec<Action>,
-) {
-    let c = &tokens.colours;
-    let name = Text::PlayTrackPads;
-    let well = plate(ui.painter(), chassis, chassis.strip, tokens);
-    let r = key(ui, ("track pads", well), well, (chassis, tokens));
-    r.widget_info(|| WidgetInfo::selected(egui::Role::Button, true, play, name.name()));
-    let words = [
-        ("SELECT", (!play).then_some(c.milk_50)),
-        ("PLAY", play.then_some(c.green_led)),
-    ];
-    upward(ui.painter(), inner(well), &words, tokens);
-    if pressed(ui, &r) {
-        actions.push(Action::TrackPadMode);
-    }
-}
-
-/// The key left of the performance strip: whether the pattern loops or the
-/// song plays on, the one of the two that is on lit. True once pressed.
-pub fn looping(ui: &Ui, chassis: &Chassis, on: bool, tokens: &Tokens) -> bool {
-    let c = &tokens.colours;
-    let name = Text::LoopPattern;
-    let well = plate(ui.painter(), chassis, chassis.under, tokens);
-    let r = key(ui, ("loop", well), well, (chassis, tokens));
-    r.widget_info(|| WidgetInfo::selected(egui::Role::Button, true, on, name.name()));
-    let words = [
-        ("LOOP", on.then_some(c.accent)),
-        ("SONG", (!on).then_some(c.milk_50)),
-    ];
-    upward(ui.painter(), inner(well), &words, tokens);
-    pressed(ui, &tip(r, name))
-}
-
-/// The keys left of the screen, as tall, for the decks of the kind on the
+/// The keys beside the screen's upper half, for the decks of the kind on the
 /// bench: the long one brings up the next, the one on show lit in its
 /// legend, and the square one above it shows two side by side. Over a
 /// `pair` one key in their place goes back to one.
@@ -155,12 +119,13 @@ pub fn switch(
         return;
     };
     let c = &tokens.colours;
-    let well = plate(ui.painter(), chassis, chassis.screen, tokens);
+    let band = chassis.screen.with_max_y(chassis.screen.center().y - 2.0);
+    let well = plate(ui.painter(), chassis, band, tokens);
     if pair {
         let r = key(ui, ("switch", well), well, (chassis, tokens));
         r.widget_info(|| WidgetInfo::labeled(egui::Role::Button, true, Text::Minimize.name()));
         let words = [("MINIMIZE", Some(c.milk_50))];
-        upward(ui.painter(), inner(well), &words, tokens);
+        downward(ui.painter(), inner(well), &words, tokens);
         if pressed(ui, &tip(r, Text::Minimize)) {
             actions.push(Action::SwitchBench(Shows::Pair));
         }
@@ -185,13 +150,13 @@ pub fn switch(
             (word, on.then_some(c.milk_50))
         })
         .collect();
-    upward(ui.painter(), inner(long), &words, tokens);
+    downward(ui.painter(), inner(long), &words, tokens);
     let name = Text::ShowPair;
     let r = key(ui, ("pair", top), top, (chassis, tokens));
     r.widget_info(|| WidgetInfo::labeled(egui::Role::Button, true, name.name()));
     let ink = Stroke::new(1.6, colour(c.milk_50).gamma_multiply(DIM));
     for by in [-4.0, 4.0] {
-        let one = Rect::from_center_size(top.center() + vec2(by, 0.0), vec2(5.4, 11.8));
+        let one = Rect::from_center_size(top.center() + vec2(by * 0.95, 0.0), vec2(4.6, 10.0));
         (ui.painter()).rect_stroke(one, 1.2, ink, StrokeKind::Middle);
     }
     if pressed(ui, &tip(r, name)) {
@@ -199,30 +164,56 @@ pub fn switch(
     }
 }
 
-/// The dark plate out past the device's left edge beside `band`, as tall,
+/// How far a sign comes out: about as far as the gear, past the tabs.
+const OUT: f32 = 30.0;
+/// What is drawn past the device's right edge, and nothing over it.
+fn past(ui: &Ui, x: f32) -> Painter {
+    ui.painter().with_clip_rect(Rect::everything_right_of(x))
+}
+/// Under a pointer a piece slides out and pressed it slides under, as the
+/// gear does.
+fn slide(ui: &Ui, r: &egui::Response) -> f32 {
+    let to = if r.is_pointer_button_down_on() {
+        -3.0
+    } else if r.hovered() {
+        2.0
+    } else {
+        0.0
+    };
+    let time = if ui.style().animation_time > 0.0 {
+        0.12
+    } else {
+        0.0
+    };
+    ui.ctx()
+        .animate_value_with_time(r.id.with("slide"), to, time)
+}
+/// The outline of every piece on the edge: a tab's own colour, black on a sign.
+const LINED: f32 = 2.4;
+/// A piece's shadow, as the gear's.
+const CAST: Vec2 = vec2(1.0, 3.0);
+const SHADE: Color32 = Color32::from_rgba_premultiplied(0, 0, 0, 0x28);
+
+/// The dark plate out past the device's right edge beside `band`, as tall,
 /// and the well sunk in it: returns the well. It lies lower than the
 /// device, so no light catches its rim.
 fn plate(painter: &Painter, chassis: &Chassis, band: Rect, tokens: &Tokens) -> Rect {
     let c = &tokens.colours;
-    let right = chassis.device.left();
-    let plate = Rect::from_x_y_ranges(right - PLATE - chassis.wider..=right, band.y_range());
-    let left = |corner| CornerRadius {
-        nw: corner,
-        sw: corner,
-        ne: 0,
-        se: 0,
+    let x = chassis.device.right();
+    let plate = Rect::from_x_y_ranges(x..=x + SLIM, band.y_range());
+    let corners = CornerRadius {
+        nw: 0,
+        sw: 0,
+        ne: 3,
+        se: 9,
     };
-    painter.rect_filled(plate, left(9), colour(c.strip_dark));
-    let mut well = plate.shrink(WELL);
-    well.max.x = plate.max.x - 1.5;
-    let round = CornerRadius::same(5);
-    painter.rect_filled(well, round, colour(c.ink_950));
-    well
+    painter.rect_filled(plate, corners, colour(c.strip_dark));
+    plate
 }
 
 /// The key in the part of a well `well`.
 fn inner(well: Rect) -> Rect {
-    well.shrink2(KEY_INSET)
+    well.shrink2(vec2(1.0, 4.0))
 }
 
 /// The black key `id` that fills the part of a well at `well`: takes a
@@ -234,33 +225,33 @@ fn key(
     (chassis, tokens): (&Chassis, &Tokens),
 ) -> egui::Response {
     let c = &tokens.colours;
-    let mut reach = at.expand2(vec2(WELL, 0.0));
-    reach.min.x = reach.min.x.min(reach.max.x - thumb(chassis, tokens));
-    let r = ui.interact(reach, egui::Id::unique(("left key", id)), Sense::click());
+    let mut reach = at;
+    reach.max.x = reach.min.x + thumb(chassis, tokens);
+    let r = ui.interact(reach, egui::Id::unique(("switch key", id)), Sense::click());
     let (rect, round) = (inner(well), CornerRadius::same(4));
     let down = r.is_pointer_button_down_on();
     let face = if down { c.ink_950 } else { c.ink_900 };
-    paint::rounded_box(ui.painter(), rect, round, face, &crate::seq::PAD_SHADOW);
+    if down {
+        ui.painter().rect_filled(rect, round, colour(face));
+    }
     ring(ui, &r, (rect, round), tokens);
     r
 }
 
-/// `words` up the key at `rect`, read from the foot, each as large as its
+/// `words` down the key at `rect`, read from the top, each as large as its
 /// part of the key takes: the one with a light, glowing, has [`ON`] of the
 /// key and the others, dimmed, share the rest.
-fn upward(painter: &Painter, rect: Rect, words: &[(&str, Option<Rgba>)], tokens: &Tokens) {
+fn downward(painter: &Painter, rect: Rect, words: &[(&str, Option<Rgba>)], tokens: &Tokens) {
     let dim = colour(tokens.colours.milk_50).gamma_multiply(DIM);
-    let mut foot = rect.bottom();
+    let mut top = rect.top();
     for &(word, light) in words {
         let share = match words.len() {
             1 => 1.0,
             _ if light.is_some() => ON,
             n => (1.0 - ON) / (n - 1) as f32,
         };
-        let part = rect
-            .with_max_y(foot)
-            .with_min_y(foot - rect.height() * share);
-        foot = part.top();
+        let part = rect.with_min_y(top).with_max_y(top + rect.height() * share);
+        top = part.bottom();
         let ink = light.map_or(dim, colour);
         // The spacing after a word's last letter does not count.
         let laid = |size: f32| {
@@ -268,28 +259,32 @@ fn upward(painter: &Painter, rect: Rect, words: &[(&str, Option<Rgba>)], tokens:
             let long = galley.size().x - TRACKING * size;
             (galley, long)
         };
-        let widest = part.width() * TALLEST;
+        let widest = part.width() * 0.8;
         let size = widest * (part.height() * FILL / laid(widest).1).min(1.0);
         let (galley, long) = laid(size);
-        let at = part.center() + vec2(-galley.size().y, long) / 2.0;
+        let at = part.center() + vec2(galley.size().y, -long) / 2.0;
         if light.is_some() {
             let glow = ink.gamma_multiply(GLOW);
             for turn in 0..8 {
                 let by = Vec2::angled(turn as f32 * FRAC_PI_4) * GLOW_WIDE;
                 let shape = TextShape::new(at + by, galley.clone(), glow);
-                painter.add(shape.with_override_text_color(glow).with_angle(-FRAC_PI_2));
+                painter.add(shape.with_override_text_color(glow).with_angle(FRAC_PI_2));
             }
         }
-        painter.add(TextShape::new(at, galley, ink).with_angle(-FRAC_PI_2));
+        painter.add(TextShape::new(at, galley, ink).with_angle(FRAC_PI_2));
     }
 }
 
 /// `title` down the middle of `rect`: a quarter turn clockwise about its
 /// top left, so it reads downwards.
 fn down(painter: &Painter, rect: Rect, title: String, ink: Color32) {
-    let galley = painter.layout_job(name(title, NAME, ink));
+    let mut job = name(title, SLIM_NAME, ink);
+    for part in &mut job.sections {
+        part.format.extra_letter_spacing = SLIM_TRACKING * SLIM_NAME;
+    }
+    let galley = painter.layout_job(job);
     // The spacing after the last letter does not count.
-    let size = galley.size() - vec2(TRACKING * NAME, 0.0);
+    let size = galley.size() - vec2(SLIM_TRACKING * SLIM_NAME, 0.0);
     let at = rect.center() + vec2(size.y, -size.x) / 2.0;
     painter.add(TextShape::new(at, galley, ink).with_angle(FRAC_PI_2));
 }
@@ -301,14 +296,18 @@ fn tab(ui: &Ui, rect: Rect, (text, lit): (Text, bool), chassis: &Chassis, tokens
     let r = ui.interact(reach(rect, chassis, tokens), id, Sense::click());
     r.widget_info(|| WidgetInfo::selected(egui::Role::Button, true, lit, text.name()));
     let r = tip(r, text);
+    let edge = rect.left();
+    let rect = rect
+        .with_max_x(edge + SLIM)
+        .translate(vec2(slide(ui, &r), 0.0));
     if ui.is_rect_visible(rect) {
-        let painter = ui.painter();
+        let painter = &past(ui, edge);
         let face = match text {
             _ if lit => c.key_bar,
             Text::ShowProject => c.project_tab,
-            _ => c.tab,
+            _ => c.raised,
         };
-        paint_face(painter, (rect, CORNERS), face, tokens);
+        piece(painter, rect, face, tokens);
         if lit {
             let line = rect.with_max_x(rect.left() + LINE);
             painter.rect_filled(line, 0, colour(c.accent));
@@ -320,16 +319,17 @@ fn tab(ui: &Ui, rect: Rect, (text, lit): (Text, bool), chassis: &Chassis, tokens
     pressed(ui, &r)
 }
 
-/// A tab's face: `fill` in relief lines, raised, with `corners`. The
-/// set's tabs share it.
-pub(crate) fn paint_face(
-    painter: &Painter,
-    (rect, corners): (Rect, CornerRadius),
-    fill: Rgba,
-    tokens: &Tokens,
-) {
-    paint::rounded_box(painter, rect, corners, fill, &tokens.shadows.raise);
-    hatch(tokens).paint(painter, (rect, corners), rect.min);
+/// A tab out from under the device at `rect`: `fill` in relief lines, and
+/// the gear's shadow.
+fn piece(painter: &Painter, rect: Rect, fill: Rgba, tokens: &Tokens) {
+    let whole = rect.with_min_x(rect.left() - 12.0);
+    painter.rect_filled(whole.translate(CAST), CORNERS, SHADE);
+    painter.rect_filled(whole.translate(CAST).expand(1.0), CORNERS, SHADE);
+    painter.rect_filled(whole.expand(0.7), CORNERS, SHADE);
+    painter.rect_filled(whole, CORNERS, colour(fill));
+    hatch(tokens).paint(painter, (whole, CORNERS), rect.min);
+    let line = Stroke::new(LINED, colour(fill));
+    painter.rect_stroke(whole, CORNERS, line, StrokeKind::Inside);
 }
 
 /// A tab's name in `ink`, `size` points tall, its letters spaced.
@@ -386,11 +386,15 @@ fn fx(
     if let Some(said) = trips::said(fault) {
         (ui.ctx()).accesskit_node_builder(r.id, |node| node.set_description(said));
     }
+    let edge = rect.left();
+    let rect = rect
+        .with_max_x(edge + SLIM)
+        .translate(vec2(slide(ui, &r), 0.0));
     if !ui.is_rect_visible(rect) {
         return r;
     }
-    let painter = ui.painter();
-    paint_face(painter, (rect, CORNERS), c.red, tokens);
+    let painter = &past(ui, edge);
+    piece(painter, rect, c.zero_mark, tokens);
     if open {
         let line = Rect::from_min_size(rect.min, vec2(LINE, rect.height()));
         painter.rect_filled(line, 0, colour(c.ink));
@@ -468,7 +472,7 @@ mod tests {
                 ("PLAY", lit.filter(|_| on == 1)),
             ];
             let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
-                upward(ui.painter(), key, &words, &tokens);
+                downward(ui.painter(), key, &words, &tokens);
             });
             let shapes = core::mem::take(&mut output.shapes);
             output.drop_without_applying_deltas();
@@ -481,9 +485,9 @@ mod tests {
             };
             let (select, play) = (drawn("SELECT"), drawn("PLAY"));
             assert!(key.contains_rect(select) && key.contains_rect(play));
-            let split = key.bottom() - key.height() * [ON, 1.0 - ON][on];
+            let split = key.top() + key.height() * [ON, 1.0 - ON][on];
             assert!(
-                select.top() > split && split > play.bottom(),
+                select.bottom() < split && split < play.top(),
                 "each in its part"
             );
             let (large, small) = if on == 0 {

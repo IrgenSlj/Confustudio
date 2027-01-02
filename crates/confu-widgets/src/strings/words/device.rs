@@ -353,6 +353,7 @@ strings! {
     Fuzz: "Fuzz";
     EnsembleChorus: "Ensemble chorus";
     Autopan: "Autopan";
+    Multiband: "Multiband";
     TapeEcho: "Tape echo";
     Limiter: "Limiter";
     HouseDelay: "House delay";

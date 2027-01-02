@@ -45,10 +45,14 @@ impl Engine {
     pub fn gains(&self, out: &mut status::Gains) {
         out.clear();
         for (slot, s) in self.slots.iter().enumerate() {
-            let gain = s.as_ref().map_or(1.0, |s| s.module.display_gain());
+            let Some(s) = s else { continue };
+            let gain = s.module.display_gain();
             if gain < 1.0 {
-                let slot = slot as u16;
-                out.push(status::Gain { slot, gain });
+                out.push(status::Gain {
+                    slot: slot as u16,
+                    cuts: s.module.display_cuts().map(status::cut),
+                    gain,
+                });
             }
         }
     }

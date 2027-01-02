@@ -17,7 +17,8 @@
   --on-text: var(--pal-maroon);
   --accent-text: var(--pal-maroon);
   --landmark: var(--pal-maroon);
-  --speaker-face: var(--pal-maroon);
+  --speaker-line: #00000038;
+  --speaker-foot: #ffffff50;
   --speaker-hole: var(--pal-glass);
   --speaker-lip: var(--pal-kiln);
   --shade: #250f0f4d;
@@ -50,7 +51,6 @@
   --ink-muted: var(--pal-celadon);
   --edge: var(--pal-fern);
   --led-socket: var(--pal-green-deep);
-  --speaker-face: #00000059;
   --speaker-lip: var(--pal-green-deep);
   --key-strip: var(--pal-green-deep);
   --key-strip-side: var(--pal-forest);

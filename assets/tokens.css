@@ -46,10 +46,12 @@
   --led-ghost: #ffbc631a;
   --led-glow: #ffbc6399;
   --led-socket: var(--pal-socket);
-  --speaker-face: var(--pal-recess);
+  --speaker-face: #ffffff2e;
+  --speaker-line: #0000002b;
+  --speaker-foot: #ffffffb4;
   --speaker-hole: var(--pal-ink-800);
   --speaker-lip: var(--pal-pebble);
-  --speaker-rim: #ffffffcc;
+  --speaker-rim: #ffffff73;
   --speaker-led: var(--pal-speaker-led);
   --speaker-core: var(--pal-screen-ink);
   --sheen: #ffffff66;
@@ -86,6 +88,10 @@
   --red: var(--pal-red);
   --zero-mark: var(--pal-speaker-led);
   --project-tab: var(--pal-project);
+  --sign-go: var(--pal-spring-green);
+  --sign-loop: var(--pal-speaker-led);
+  --sign-off: var(--pal-recess);
+  --sign-bed: var(--pal-edge);
   --pedal-cream: var(--pal-cream);
   --screen-tile-line: var(--pal-graphite);
   --screen-icon: var(--pal-linen);
@@ -155,7 +161,7 @@
   --pal-ultramarine: #2d4a9a;
   --pal-marine: #1a3fc4;
   --pal-marine-deep: #0f2a8a;
-  --pal-project: #112f58;
+  --pal-project: #122c66;
   --pal-night: #0b152d;
   --pal-deep-night: #081023;
   --pal-abyss: #060c1d;
@@ -236,7 +242,9 @@
   --led-ghost: #ffbc631a;
   --led-glow: #ffbc6399;
   --led-socket: var(--pal-stage-socket);
-  --speaker-face: var(--pal-abyss);
+  --speaker-face: #ffffff0c;
+  --speaker-line: #00000066;
+  --speaker-foot: #ffffff24;
   --speaker-hole: var(--pal-black);
   --speaker-lip: var(--pal-stage-socket);
   --speaker-rim: #ffffff14;
@@ -275,7 +283,11 @@
   --ink-800: var(--pal-ink-800);
   --red: var(--pal-red);
   --zero-mark: var(--pal-speaker-led);
-  --project-tab: var(--pal-project);
+  --project-tab: var(--pal-ultramarine);
+  --sign-go: var(--pal-spring-green);
+  --sign-loop: var(--pal-speaker-led);
+  --sign-off: var(--pal-recess);
+  --sign-bed: var(--pal-edge);
   --pedal-cream: var(--pal-cream);
   --screen-tile-line: var(--pal-graphite);
   --screen-icon: var(--pal-linen);

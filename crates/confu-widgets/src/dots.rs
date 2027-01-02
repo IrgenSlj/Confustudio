@@ -161,11 +161,11 @@ pub enum Led {
 const PHASES: usize = 4;
 
 impl Grille {
-    /// The head band's grille: 78 holes by 11, seven points apart.
+    /// The head band's grille: 68 holes by 9, eight points apart.
     pub const WIDE: Grille = Grille {
-        cols: 78,
-        rows: 11,
-        pitch: PITCH,
+        cols: 68,
+        rows: 9,
+        pitch: 8.0,
     };
 
     /// Its size, in points.
@@ -638,12 +638,12 @@ mod tests {
     #[test]
     fn text_lights_the_middle_rows_from_its_start() {
         let grille = Grille::WIDE;
-        assert_eq!(grille.text_row(), 2);
+        assert_eq!(grille.text_row(), 1);
         let columns = font().columns("I");
         let lit: Vec<usize> = (0..grille.rows)
             .filter(|&row| grille.spells(&columns, 10, 12, row))
             .collect();
-        assert_eq!(lit, (2..9).collect::<Vec<_>>(), "the I's stem");
+        assert_eq!(lit, (1..8).collect::<Vec<_>>(), "the I's stem");
         assert!(!grille.spells(&columns, 10, 9, 4), "before it");
         assert!(!grille.spells(&columns, 10, 15, 4), "after it");
         assert!(
@@ -659,15 +659,15 @@ mod tests {
         for scale in [1.0, 2.0, 3.0] {
             let image = grille.drill(&look, CornerRadius::ZERO, scale);
             let [w, h] = image.resolution();
-            assert_eq!([w, h], [546, 77].map(|side| side * scale as usize));
+            assert_eq!([w, h], [544, 72].map(|side| side * scale as usize));
             let at = |p: Vec2| image.pixels()[(p.y * scale) as usize * w + (p.x * scale) as usize];
             let bore = grille.hole(5, 5) + vec2(0.0, -0.3);
             assert_eq!(at(bore), Ink::of(look.hole).pixel(), "at {scale}");
-            assert_eq!(at(vec2(14.0, 14.0)), Color32::TRANSPARENT, "at {scale}");
+            assert_eq!(at(vec2(16.0, 16.0)), Color32::TRANSPARENT, "at {scale}");
         }
         let image = grille.drill(&look, CornerRadius::ZERO, 4.0);
         assert_eq!(
-            image.pixels()[27 * image.resolution()[0] + 14],
+            image.pixels()[31 * image.resolution()[0] + 16],
             Ink::of(look.rim).pixel(),
             "under the lip, the rim catches the light"
         );
@@ -699,7 +699,7 @@ mod tests {
         };
         let alpha = |corners| {
             let image = Grille::WIDE.drill(&look, corners, 2.0);
-            image.pixels()[151 * image.resolution()[0] + 1089].a()
+            image.pixels()[141 * image.resolution()[0] + 1085].a()
         };
         assert!(alpha(CornerRadius::ZERO) > 0, "the last hole's rim");
         assert_eq!(alpha(corners), 0);
@@ -736,14 +736,14 @@ mod tests {
     #[test]
     fn a_pulse_rings_out_from_the_middle_and_fades() {
         let grille = Grille::WIDE;
-        let (middle, corner) = ((39, 5), (0, 0));
+        let (middle, corner) = ((34, 4), (0, 0));
         let ring = |(col, row), age| grille.ring(col, row, age);
         assert!(ring(middle, 0.0) > 0.9, "it starts in the middle");
         assert_eq!(ring(corner, 0.0), 0.0);
         // Halfway, it lights a ring halfway out, at half its light.
         let half = grille.size().length() / 4.0;
         let on_it = (0..grille.cols)
-            .map(|col| (col, 5))
+            .map(|col| (col, 4))
             .find(|&(col, row)| {
                 let off = (grille.hole(col, row) - grille.size() / 2.0).length() - half;
                 off.abs() < grille.pitch / 2.0

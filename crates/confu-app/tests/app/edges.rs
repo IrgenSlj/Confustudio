@@ -50,13 +50,11 @@ fn the_side_tabs_reach_almost_to_the_windows_edges() {
         assert!((tab[0] - console.right()).abs() < 0.5, "{tab:?}");
         let more = confu_app::stage::TABS * one + 6.0;
         assert!(tab[1] - tab[0] >= more - 0.5, "{tab:?}: under {more}");
-        let left = wide(Text::PlayTrackPads.name());
-        assert!(console.left() - left[0] >= more - 2.0, "{left:?}");
+        for sign in [Text::LoopPattern, Text::PlayTrackPads] {
+            assert_eq!(wide(sign.name()), tab, "nothing stands past the left edge");
+        }
         if window == PHONE {
-            assert!(
-                window.x - tab[1] <= 2.5 && left[0] <= 3.0,
-                "{tab:?} {left:?}"
-            );
+            assert!(window.x - tab[1] <= 2.5, "{tab:?}");
         }
     }
 }

@@ -26,6 +26,7 @@ strings! {
     ShortFuzz: "Fuzz";
     ShortEnsemble: "Chorus";
     ShortAutopan: "Pan";
+    ShortMultiband: "Bands";
     ShortOverdrive: "Drive";
     ShortDistortion: "Dist";
     ShortCompressor: "Comp";

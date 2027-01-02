@@ -228,10 +228,10 @@ pedals. Its key in the bottom row selects it. Double tap the key to mute
 the track, and hold and drag it to move it. Slide the row to see more
 tracks.
 
-Tap the **SELECT / PLAY** key on the lower-left edge to play the track
-pads. Each pad sounds its track's root note or drum voice. A melodic
+Tap the **play sign**, the triangle on the lower-right edge, to play the
+track pads. It is green while they play. Each pad sounds its track's root note or drum voice. A melodic
 pad holds its note until you lift your finger. Playing leaves the editing
-selection in place. Tap the key again for selection, mute and reorder.
+selection in place. Tap the sign again for selection, mute and reorder.
 
 <!-- more -->
 
@@ -595,9 +595,10 @@ The PROJECT tab (key Y) holds the arrangement. In song mode GB-1 plays a
 chain of sections, each telling every track which pattern to play. Out of
 song mode, patterns loop while you jam.
 
-The **LOOP / SONG** key on the left edge, beside the performance strip,
-goes between the two. LOOP repeats the pattern you hear and puts it on the
-pads. SONG plays the sections on. Either waits for the loop to end.
+The **loop sign** on the right edge, beside the performance strip, goes
+between the two. A closed red band repeats the pattern you hear and puts it
+on the pads. A green arrow down plays the sections on. Either waits for the
+loop to end.
 
 While the song plays, the console goes along with it: the name on the
 screen, the pads and the pattern are those of the section you hear. Nothing

@@ -72,7 +72,7 @@ pub fn turn(ctx: &Context) -> (Vec<(TextureId, String)>, Vec<TextureId>) {
 }
 
 /// The texture of the picture `name`.
-fn texture(ctx: &Context, name: &str) -> TextureId {
+pub(crate) fn texture(ctx: &Context, name: &str) -> TextureId {
     wall(ctx, |w| {
         if let Some(print) = w.prints.iter_mut().find(|p| p.name == name) {
             print.seen = w.frame;
@@ -118,7 +118,7 @@ pub fn mesh(ctx: &Context, (rect, angle): (Rect, f32), (name, uv): (&str, Rect))
 
 /// The faces on the one picture that has them all for the lists: the pedals
 /// in rows, the instruments under them.
-const LISTED: [&str; 18] = [
+const LISTED: [&str; 19] = [
     "delay",
     "reverb",
     "punch",
@@ -133,6 +133,7 @@ const LISTED: [&str; 18] = [
     "ducker",
     "autopan",
     "limiter",
+    "multiband",
     "piano",
     "acid",
     "poly",
@@ -140,7 +141,7 @@ const LISTED: [&str; 18] = [
 ];
 /// How many of them are pedals, and stand in a row; a pedal's size there, an
 /// instrument's, and the whole picture's.
-const PEDALS: usize = 14;
+const PEDALS: usize = 15;
 const ACROSS: usize = 5;
 const PEDAL: [f32; 2] = [120.0, 80.0];
 const INSTRUMENT: f32 = 148.0;

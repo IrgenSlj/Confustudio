@@ -202,6 +202,41 @@ fn before_the_fader_a_level_ignores_fader_pan_and_mute() {
 
 /// Every module that turns the sound down reports by how much, and only
 /// while it does: a compressor doing nothing is left out.
+/// Coalition tells each band's cut apart: the band whose knob is up, and
+/// nothing of one whose knob is at rest.
+#[test]
+fn a_multiband_reports_each_bands_own_cut() {
+    use confu_engine::status::Gains;
+    let cuts = |[low, high]: [f32; 2]| {
+        let patch = Patch::from_json(
+            &format!(
+                r#"{{"tempo": {EXACT_TEMPO}, "modules": [
+                {{"slot": 0, "type": "confu.osc", "params": {{"freq": 60}}}},
+                {{"slot": 1, "type": "confu.multiband", "params": {{"low": {low}, "high": {high}}}}}
+            ],
+            "cables": [
+                {{"from": [0, "out"], "to": [1, "l"]}},
+                {{"from": [0, "out"], "to": [1, "r"]}}
+            ],
+            "output": [1, "l", "r"]}}"#
+            ),
+            &confu_modules::MODULES,
+        )
+        .unwrap();
+        let mut e = Engine::with_patch(&confu_modules::MODULES, SR, 128, &patch);
+        e.play();
+        render_sliced(&mut e, SR as usize / 2, 128);
+        let mut gains = Gains::default();
+        e.gains(&mut gains);
+        gains.cuts(1)
+    };
+    let [low, mid, high] = cuts([1.0, 0.0]);
+    assert!(low >= 2 && [mid, high] == [0, 0], "{low} {mid} {high}");
+    let [low, mid, high] = cuts([0.0, 1.0]);
+    assert!(high >= 2 && [low, mid] == [0, 0], "{low} {mid} {high}");
+    assert_eq!(cuts([0.0, 0.0]), [0; 3], "at rest");
+}
+
 #[test]
 fn what_turns_the_sound_down_reports_its_gain() {
     use confu_engine::status::Gains;
@@ -243,6 +278,7 @@ fn what_turns_the_sound_down_reports_its_gain() {
         assert_eq!(gains.of(at.slot), at.gain);
     }
     assert_eq!(gains.of(2), 1.0);
+    assert_eq!(gains.cuts(3), [0; 3], "it has one band");
     // In silence they let go, the limiter's slow stage last.
     e.stop();
     render_sliced(&mut e, 4 * SR as usize, 128);

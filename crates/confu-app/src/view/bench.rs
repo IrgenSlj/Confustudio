@@ -100,7 +100,9 @@ fn repeat_groovebox(
     let copies: Vec<_> = copies
         .map(|(console, own)| {
             let dye = Dye::between(&worn.tokens, &own.tokens);
-            (console, dye, crate::parts::worn(ui.ctx(), &own))
+            let mut ramps = crate::parts::worn(ui.ctx(), &own);
+            ramps.extend(crate::relief::worn(ui.ctx(), &worn.tokens, &own.tokens));
+            (console, dye, ramps)
         })
         .collect();
     ui.ctx().graphics_mut(|g| {

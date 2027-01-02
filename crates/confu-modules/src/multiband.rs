@@ -268,6 +268,10 @@ impl Module for Multiband {
         math::db_to_gain(-most)
     }
 
+    fn display_cuts(&self) -> [f32; BANDS] {
+        self.bands.map(|b| b.less)
+    }
+
     fn process(&mut self, ctx: &mut ProcessContext<'_, '_>) {
         let p = ctx.params;
         self.level.set_target(p[LEVEL]);

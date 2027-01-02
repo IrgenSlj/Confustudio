@@ -21,7 +21,7 @@ const QUIET: [(&str, &str); 8] = [
     ("confu.midi_out", "speaks to gear a listener may not have"),
     ("confu.strings", "waits for the owner's ears"),
     ("confu.autopan", "waits for the owner's ears"),
-    ("confu.multiband", "waits for its face"),
+    ("confu.multiband", "waits for the owner's ears"),
 ];
 
 /// Commands that leave nothing in a song to show.
