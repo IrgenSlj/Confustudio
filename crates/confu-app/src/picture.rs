@@ -257,6 +257,11 @@ pub fn show(ui: &mut Ui, rect: Rect, scene: &Scene, asks: &mut Asks) {
         }
         return;
     }
+    // The picture shows how many steps are on; this tells who can't see it.
+    let on = |&s: &usize| focus.lit(s, scene.modes).is_some();
+    let on = (0..focus.length()).filter(on).count();
+    let count = Text::StepsOn.with(format!("{on}/{}", focus.length()));
+    node(ui, left, "steps", (Role::Label, &count));
     let facts = facts(&focus, scene);
     if !facts.is_empty() {
         let ink = colour(scene.tokens.colours.led);

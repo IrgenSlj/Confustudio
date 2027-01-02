@@ -18,6 +18,7 @@ strings! {
     Position: "Transport position";
     Bpm: "BPM";
     // The screen's picture.
+    StepsOn: "{} steps";
     BarOf: "Bar {}";
     PickedSteps: "{} picked";
     SongRows: "{} sections";

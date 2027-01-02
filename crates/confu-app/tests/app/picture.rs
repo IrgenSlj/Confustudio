@@ -64,6 +64,9 @@ fn the_sequencer_shows_the_pattern_and_playing_shows_the_sound() {
     d.hear(4_800);
     assert!(says(&d, "Pattern map"));
     assert!(!d.shows(Text::Waveform.name()));
+    let told: Vec<_> = (d.nodes.iter()).filter_map(|(_, n)| d.name(n)).collect();
+    let count = told.iter().filter(|name| name.ends_with("/16 steps"));
+    assert_eq!(count.count(), 1, "how many are on is told: {told:?}");
     assert_eq!(d.engine.looking(), None, "stopped, nothing is measured");
 
     d.key("Space", Modifiers::NONE);
