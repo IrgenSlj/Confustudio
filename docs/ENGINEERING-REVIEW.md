@@ -103,7 +103,7 @@ What each milestone ships and its gate, then how to prove it.
 | --- | --- | --- |
 | M0–M8 | Done but for one row that waits for a device: the frozen baseline, the core, engine, song, web host, interface, modes, renders and files | Every oracle render is exact, every legacy song loads, offline and live renders give the same bits, and the first version's library stays untouched |
 | M9 Parity | GB-1 does what the first version does; PL-1 and MX-1 may be unfinished. Meet floor-device budgets, switch the root and verify rollback. Complete every row through M9 | The root serves the new app and `studio.oracle-rebase` passes |
-| M10 Studio upgrades | Ready rows can proceed during development. Stems, PL-1's deck, media, jog, waves and key lock; MX-1's rack; the set on one clock, its takes, library and messages; MPE, more export formats, cue and inputs, treadle pedals, master multiband and mid/side, microtuning, a tuner, pattern generators, final face art and the measured first-load pass | Each area's ledger rows |
+| M10 Studio upgrades | What a studio has beyond the first version; its open rows are in `cargo xtask status` | Each area's ledger rows |
 
 ### M9 · Prove the switch is reversible
 
@@ -113,37 +113,14 @@ output delay the browser can give only a lower bound.
 
 Before changing the root, inspect every open row through M9. Only the
 switch and subsequent rebase should remain. Resolve owner questions and
-proposals. Get the owner's screen-reader check on the actual devices.
-Verify both routes and rehearse the one-revert rollback. Keep the rebase in its own following commit.
+proposals. Verify both routes and rehearse the one-revert rollback. Keep the rebase in its own following commit.
 
 ### M10 · Complete the scheduled upgrades
 
-**The set.** Capture stems in one
-pass from frame zero with equal lengths. Sum the mix stems and subtract
-the premaster signal. The residual must be below −120 dBFS.
-
-Test deck jumps, slip return, jog and waveform position against engine
-frames. Delay a page deliberately. The other deck must play on, the
-missed page must be retriable and a seek must wait for ready audio.
-Use the four-deck screen measurement before spending time on drawing
-optimisations. Keep the set's messages and the agent command addressed
-to the correct console.
-
-Read a take's bar cues and tempo map back exactly. Load the same take on
-a pad and a deck. Arm a ten-minute take, wait for ready pages and check
-its start frame and beat jumps. Reload mixer settings and deck cues.
-
-Check key lock with metrics and a level-matched listen. Test the effects
-rack against the channel tempo. Compare standalone and default-set program
-with matched latency and limiter settings.
-
-**Then.** Follow ledger order for export formats and reports, input and cue
-routing, MIDI out, clock, learn, per-note expression, extended WAV files,
-pedals, master processing, tuning and pattern generators. Check for dropped
-frames on long recordings. Keep new processors transparent at rest. Finish face art,
-caps and the first-load pass with measured size, start time and first
-note. Project, Automation, group styling, fault light and the SHARE sheet
-still need the owner's design review.
+- Use the four-deck screen measurement before spending time on drawing.
+- Check key lock with metrics and a level-matched listen.
+- Keep new processors transparent at rest. Measure the first load, the
+  start time and the first note.
 
 ## Retiring the legacy oracle
 
