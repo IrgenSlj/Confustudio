@@ -375,6 +375,142 @@ fn the_reference_song_stays_within_budget() {
     assert!(best < SONG_BUDGET, "{best:.2}%");
 }
 
+/// What the floor device plays: the Trailer in Light, at Light's rate.
+const LIGHT_RATE: f32 = 32_000.0;
+
+/// The Trailer's heaviest section, and how much of it is timed.
+const HEAVIEST: &str = "Drop 2";
+const TIMED_SECONDS: f32 = 4.0;
+
+/// `device.floor-calibrates-ci`: the Trailer's time over the yardstick's when
+/// it was last found good, per processor, as no two weigh the same work alike.
+/// As the ledger builds it (`[profile.ledger]`): the whole-program pass of the
+/// shipped build takes it from 5.3 to 3.0. The floor device's own load joins
+/// it once it is read there.
+const RATIO_THEN: &[(&str, f64)] = &[
+    ("aarch64", 5.3), // an Apple M-series laptop, 2027-01-02
+];
+
+/// How far the ratio may drift before the Trailer counts as heavier.
+const RATIO_ROOM: f64 = 1.1;
+
+/// Seconds this machine takes for [`TIMED_SECONDS`] of the Trailer's heaviest
+/// section in Light, after one bar of it to warm up.
+fn trailer_in_light() -> f64 {
+    let project = confu_song::Project::trailer();
+    let cue = confu_song::Cue::arrangement(&project);
+    let song = &project.songs()[0];
+    let heaviest = (project.patterns().iter())
+        .find(|p| p.name == HEAVIEST)
+        .unwrap_or_else(|| panic!("the Trailer has no {HEAVIEST}"));
+    let before = song
+        .rows
+        .iter()
+        .take_while(|row| row.pattern != heaviest.id);
+    let from: f64 = before.map(|row| row.ticks(song)).sum();
+    let patch = confu_song::compile(&project, cue).to_json();
+    let patch = confu_engine::Patch::from_json(&patch, &confu_modules::MODULES).unwrap();
+    let mode = confu_engine::load::Mode::Light;
+    let mut e =
+        confu_engine::Engine::with_patch(&confu_modules::MODULES, LIGHT_RATE, BLOCK, &patch);
+    e.set_step(mode.step());
+    e.seek(from);
+    e.play();
+    let (mut l, mut r) = (vec![0.0; BLOCK], vec![0.0; BLOCK]);
+    let blocks = |seconds: f32| (seconds * LIGHT_RATE) as usize / BLOCK;
+    let mut peak = 0.0_f32;
+    let mut play = |blocks: usize| {
+        for _ in 0..blocks {
+            e.process(&mut l, &mut r);
+            peak = l.iter().fold(peak, |p, x| p.max(x.abs()));
+        }
+    };
+    play(blocks(2.0));
+    let start = Instant::now();
+    play(blocks(TIMED_SECONDS));
+    let seconds = start.elapsed().as_secs_f64();
+    assert!(peak > 0.1, "the section sounds: {peak}");
+    seconds
+}
+
+/// Seconds this machine takes for a fixed piece of work of the engine's kind:
+/// recursive filters with a soft clip, four lanes wide and alone, and reads
+/// between the samples of a table larger than the near caches. It is frozen:
+/// it calls nothing of ours, so only the machine changes its time.
+fn yardstick() -> f64 {
+    const TABLE: usize = 1 << 18;
+    const ROUNDS: usize = 72_000;
+    let table: Vec<f32> = (0..TABLE)
+        .map(|i| (i * 7919 % 65_536) as f32 / 32_768.0 - 1.0)
+        .collect();
+    let (mut wide, mut low, mut band) = ([0.0_f32; 4], [0.0_f32; 4], 0.0_f32);
+    let (mut at, mut sum) = (0.0_f32, 0.0_f32);
+    let mut block = [0.0_f32; 128];
+    let start = Instant::now();
+    for round in 0..ROUNDS {
+        let step = 1.37 + (round % 7) as f32 * 0.11;
+        for x in &mut block {
+            at += step;
+            if at >= (TABLE - 2) as f32 {
+                at -= (TABLE - 2) as f32;
+            }
+            let (i, f) = (at as usize, at.fract());
+            *x = table[i] + (table[i + 1] - table[i]) * f;
+        }
+        for x in &mut block {
+            for lane in 0..4 {
+                let drive = *x - wide[lane] * 0.6;
+                let clipped = drive / (1.0 + drive * drive * 0.4);
+                low[lane] += 0.21 * (clipped - low[lane]);
+                wide[lane] += 0.17 * (low[lane] - wide[lane]);
+            }
+            band += 0.3 * ((wide[0] + wide[1] + wide[2] + wide[3]) * 0.25 - band);
+            *x = if band > 0.0 {
+                band / (1.0 + band)
+            } else {
+                band * 0.9
+            };
+        }
+        sum += std::hint::black_box(&block)[round % 128];
+    }
+    let seconds = start.elapsed().as_secs_f64();
+    std::hint::black_box(sum);
+    seconds
+}
+
+/// A slow runner is slow at both, so the ratio holds where a time limit would
+/// not: runners differ up to four times (see [`BUDGETS`]). Where no ratio is
+/// written down yet, this only tells it. Seen red with the tape run twice in
+/// series: 6.1.
+#[test]
+#[cfg_attr(debug_assertions, ignore = "timing is meaningless in debug builds")]
+fn the_trailer_in_light_stays_within_its_ratio() {
+    use std::io::Write as _;
+
+    // In turn, so a change of the machine's pace meets both.
+    let (mut song, mut yard) = (f64::INFINITY, f64::INFINITY);
+    for _ in 0..5 {
+        yard = yard.min(yardstick());
+        song = song.min(trailer_in_light());
+    }
+    let ratio = song / yard;
+    let load = 100.0 * song / f64::from(TIMED_SECONDS);
+    let arch = std::env::consts::ARCH;
+    // Past the test's own capture: CI's ratio is read from its log.
+    writeln!(
+        std::io::stderr(),
+        "{HEAVIEST} in Light on {arch}: {load:.2}% of a core, {ratio:.3} yardsticks of {:.0} ms",
+        yard * 1000.0
+    )
+    .unwrap();
+    if let Some((_, then)) = RATIO_THEN.iter().find(|(on, _)| *on == arch) {
+        assert!(
+            ratio < then * RATIO_ROOM,
+            "{ratio:.3} yardsticks, {then} before"
+        );
+    }
+}
+
 /// The Sampler's auto-chop over its longest take: 260 ms to 660 ms when it
 /// was written; the budget is what a person waits for without wondering.
 #[test]
