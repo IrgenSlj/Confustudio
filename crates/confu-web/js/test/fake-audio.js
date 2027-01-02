@@ -8,6 +8,11 @@
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 
+// The page's one interval is the host's watch on the audio. By the wall clock
+// a machine too busy to render would look like a device gone, so time passes
+// for it only where a test says so (`t.mock.timers`).
+globalThis.setInterval = () => undefined;
+
 const PRELUDE = `
 class AudioWorkletProcessor {
   constructor() { this.port = globalThis.__port; }
