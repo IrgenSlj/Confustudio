@@ -74,9 +74,13 @@ pub(super) fn stats(ui: &Ui, glass: Rect, device: &Device<'_>, (tokens, point): 
     let fps = stats
         .fps()
         .map_or_else(|| "--".to_owned(), |f| format!("{f:.0}"));
-    let work =
-        (stats.work.mean(FRAMES_SHOWN)).map_or_else(|| "--".to_owned(), |w| format!("{w:.1}"));
-    let figure = format!("{}  {}", Text::FpsIs.with(fps), Text::MsIs.with(work));
+    let ms = |ms: Option<f32>| ms.map_or_else(|| "--".to_owned(), |ms| format!("{ms:.1}"));
+    let figure = format!(
+        "{}  {}  {}",
+        Text::FpsIs.with(fps),
+        Text::MsIs.with(ms(stats.work.mean(FRAMES_SHOWN))),
+        Text::P95Is.with(ms(stats.work.p95()))
+    );
     // A frame half again as far apart as most missed the display's beat.
     let late = stats
         .frames

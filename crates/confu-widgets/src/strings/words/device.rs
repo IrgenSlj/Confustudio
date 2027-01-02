@@ -460,6 +460,7 @@ strings! {
     Interface: "Interface";
     FpsIs: "{} fps";
     MsIs: "{} ms";
+    P95Is: "p95 {} ms";
     NotRunning: "Not running";
     PressToSound: "Press to sound";
     PressIs: "Press to sound: {} ms";

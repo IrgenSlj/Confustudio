@@ -320,3 +320,41 @@ fn studio_wave_touch_a_finger_on_each_deck() {
     d.hear(48_000);
     assert_eq!([head(&d, 0), head(&d, 1)], at);
 }
+
+/// The decks' view is the test screen for the interface's frame time: four
+/// players side by side, each with its take close up and whole, all moving;
+/// the stats say what 95 in 100 of its frames stay under.
+#[test]
+fn studio_screen_spike_four_players_show_their_waves_at_once() {
+    let mut d = loaded();
+    let does = |d: &mut Driver, name: &str| {
+        d.tap(name);
+        d.frame(Vec::new());
+    };
+    does(&mut d, "GROOVER");
+    does(&mut d, "Remove GROOVER");
+    d.idle(400.0);
+    does(&mut d, "Confirm delete: GROOVER");
+    for _ in 1..4 {
+        does(&mut d, "Add a deck");
+        does(&mut d, "+ PLAYER");
+        load(&mut d);
+    }
+    does(&mut d, Text::DecksView.name());
+    let all = |d: &Driver, name: &str| -> Vec<Pos2> {
+        (d.nodes.iter())
+            .filter(|(_, n)| d.name(n).as_deref() == Some(name))
+            .filter_map(|(_, n)| n.bounds())
+            .map(|b| pos2((b.x0 + b.x1) as f32, (b.y0 + b.y1) as f32) * (d.scale() / 2.0))
+            .collect()
+    };
+    for play in all(&d, "Play or pause deck") {
+        d.tap_at(play);
+        d.frame(Vec::new());
+    }
+    d.hear(24_000);
+    d.frame(Vec::new());
+    assert!(decks(&d).iter().all(|deck| deck.head > 10_000), "all play");
+    let near = all(&d, Text::WavesNear.name()).len();
+    assert_eq!((decks(&d).len(), near), (4, 4), "waves on each screen");
+}

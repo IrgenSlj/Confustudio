@@ -289,7 +289,7 @@ fn settings_gear_held_opens_the_stats() {
     report(&mut d);
     d.idle(500.0);
     let frames = d.node(Text::Interface.name()).value().map(str::to_owned);
-    assert_eq!(frames.as_deref(), Some("60 fps  1.5 ms"));
+    assert_eq!(frames.as_deref(), Some("60 fps  1.5 ms  p95 1.5 ms"));
     d.tap(Text::Close.name());
     d.frame(Vec::new());
     assert!(!d.shows(Text::Stats.name()), "Close closes");

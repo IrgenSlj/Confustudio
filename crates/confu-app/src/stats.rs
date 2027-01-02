@@ -50,6 +50,16 @@ impl Ring {
         (n > 0).then(|| self.iter().skip(skip).sum::<f32>() / n as f32)
     }
 
+    /// What 95 in 100 of the samples stay at or under.
+    #[must_use]
+    pub fn p95(&self) -> Option<f32> {
+        let mut sorted = self.values;
+        let held = sorted.get_mut(..self.len)?;
+        held.sort_unstable_by(f32::total_cmp);
+        held.get((self.len * 95).div_ceil(100).checked_sub(1)?)
+            .copied()
+    }
+
     /// Forgets every sample.
     pub fn clear(&mut self) {
         self.len = 0;
@@ -288,7 +298,7 @@ mod tests {
     fn stats_ring_keeps_the_newest_oldest_first() {
         let mut ring = Ring::default();
         assert_eq!(ring.iter().last(), None);
-        assert_eq!(ring.mean(4), None);
+        assert_eq!((ring.mean(4), ring.p95()), (None, None));
         for v in 0..KEPT + 3 {
             ring.push(v as f32);
         }
@@ -297,6 +307,8 @@ mod tests {
         assert_eq!(kept.first(), Some(&3.0));
         assert_eq!(ring.iter().last(), Some((KEPT + 2) as f32));
         assert_eq!(ring.mean(2), Some((KEPT + 1) as f32 + 0.5));
+        // 3 to 122: 114 of the 120 are at most 116.
+        assert_eq!(ring.p95(), Some(116.0));
         ring.clear();
         assert_eq!(ring.iter().count(), 0);
     }
