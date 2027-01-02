@@ -165,6 +165,8 @@ do: idle, it suggests a first move, and playing, a next one.
 - **Every finger plays on its own.** Play the pads with one hand and ride
   a fader with the other.
 - **Knobs act while you turn them**, and one whole turn is one undo step.
+  Drag up or down to turn a knob or push a fader, and sideways to scroll
+  the row it stands in.
   Double tap a knob, a slider or a fader to put it back to its default.
 - **The mouse wheel**, or two fingers on a trackpad, moves the knob, fader,
   box or number under the pointer with no click, on every product, a step a
@@ -694,7 +696,7 @@ fader is off its ends, it wins over the steps' own locks.
 
 **Scene mute** plays the song's own values without moving the fader: hold
 A or B and tap the fader, or press the key that mutes a track.
-Copy, paste and clear work on a held scene. Double tap the fader's cap to
+Copy, paste and clear work on a held scene. Double tap the fader to
 centre it. A second finger on the fader takes over smoothly. Locking knobs
 is an edit, so one hold's locks undo together; moving the fader is a
 performance and never changes the song.

@@ -76,7 +76,7 @@ fn slides_move_a_section_unless_taken_away() {
 fn slides_count_a_flick_within_a_frame() {
     let mut d = Driver::new();
     let at = d.centre(Text::Steps.name());
-    let to = at - vec2(0.0, 80.0 * d.scale());
+    let to = at - vec2(0.0, 80.0 * d.scale() + SLOP);
     d.fingers(&[
         (3, Phase::Down, at),
         (3, Phase::Move, to),
@@ -91,7 +91,7 @@ fn slides_count_a_flick_within_a_frame() {
 #[test]
 fn slides_taken_away_leave_things_as_they_were() {
     let mut d = Driver::new();
-    let up = vec2(0.0, -80.0 * d.scale());
+    let up = vec2(0.0, -80.0 * d.scale() - SLOP);
     let at = d.centre(Text::Steps.name());
     d.fingers(&[(3, Phase::Down, at)]);
     d.fingers(&[(3, Phase::Move, at + up)]);

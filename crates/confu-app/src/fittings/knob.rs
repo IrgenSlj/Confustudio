@@ -363,7 +363,7 @@ pub fn turn(
             node.set_description(said);
         }
     });
-    steer(ui, &r, target, travel, Sideways::Turns, asks);
+    steer(ui, &r, target, travel, Sideways::Scrolls, asks);
     ring(ui, &r, tokens);
     let value = asks.reads(&r).then(|| target.reads(project, reads));
     write(value.as_deref());
@@ -374,7 +374,7 @@ pub fn turn(
         per_point: [0.0, -1.0 / f64::from(asks.turn.unwrap_or(TURN * u))],
         target,
         also: None,
-        sideways: Sideways::Turns,
+        sideways: Sideways::Scrolls,
         resets: true,
         layer: r.layer_id,
     });

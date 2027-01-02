@@ -38,7 +38,7 @@ use crate::stripe::{self, Stands};
 /// two and below the last, in rack units.
 const LEFT: f32 = 35.5 - INSET;
 const PAD: f32 = 16.0;
-const GAP: f32 = 32.0;
+const GAP: f32 = 16.0;
 /// The Close return key's width, in touch targets.
 const CLOSE: f32 = 2.5;
 

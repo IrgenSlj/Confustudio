@@ -91,6 +91,9 @@ impl Consoles<'_> {
         crate::relief::press(ui.painter(), tokens, chassis.device, bench.product);
         band(ui, head, row, |ui| wordmark(ui, actions));
         speaker(ui, &chassis, tokens, bench, &mut self.voice, actions);
+        if bench.product != Product::Gb1 {
+            self.instrument(ui, bench, &cx);
+        }
         match (bench.product, slot) {
             (Product::Gb1, _) => self.groovebox(ui, bench, &chassis, &cx),
             (Product::Mx1(_), Some(slot)) => {
@@ -136,6 +139,26 @@ impl Consoles<'_> {
         }
     }
 
+    /// The side panels that stand beside the console of `bench`.
+    pub(super) fn beside(&self, bench: Bench) -> Panels {
+        let on_pads = self.middle.cx.settings.on_pads;
+        let open = self.middle.views.panels;
+        open.beside(bench.product, on_pads, bench.drawer_layout)
+    }
+
+    /// The instrument of the track in hand, beside a console that has none.
+    fn instrument(&mut self, ui: &Ui, bench: Bench, cx: &Cx<'_>) {
+        let beside = Panels {
+            instrument: self.beside(bench).instrument && bench.setup.is_none(),
+            ..Panels::default()
+        };
+        if beside.any() {
+            let keys = (&self.icons.close, [egui::Id::NULL; 2]);
+            let views = &mut *self.middle.views;
+            crate::panel::show(ui, (views, cx), (bench, beside), keys, self.asks);
+        }
+    }
+
     /// The panel of the mixer's pedals, which a key on its face opens.
     fn pedals(&mut self, ui: &mut Ui, bench: Bench, slot: usize, cx: Cx<'_>) {
         let views = &mut *self.middle.views;
@@ -155,7 +178,11 @@ impl Consoles<'_> {
                 ..cx
             };
             let keys = (&self.icons.close, [crate::faces::pedals_key(slot); 2]);
-            crate::panel::show(ui, (views, &cx), bench, keys, self.asks);
+            let beside = Panels {
+                pedals: views.panels.pedals,
+                ..Panels::default()
+            };
+            crate::panel::show(ui, (views, &cx), (bench, beside), keys, self.asks);
         }
     }
 
@@ -164,6 +191,7 @@ impl Consoles<'_> {
         let (session, tokens) = (self.session, cx.tokens);
         let open = self.middle.views.panels;
         let over = bay::Shows::of(open, self.middle.cx.settings);
+        let beside = self.beside(bench);
         // The keys stay under the screensaver for assistive tools.
         let actions = &mut self.asks.actions;
         let instrument = transport(ui, chassis, (session, open), tokens, self.icons, actions);
@@ -205,6 +233,6 @@ impl Consoles<'_> {
             side(ui)
         };
         let keys = (&self.icons.close, [instrument, fx]);
-        crate::panel::show(ui, (views, cx), bench, keys, asks);
+        crate::panel::show(ui, (views, cx), (bench, beside), keys, asks);
     }
 }

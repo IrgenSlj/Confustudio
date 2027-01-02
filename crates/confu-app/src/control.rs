@@ -59,12 +59,14 @@ pub struct Also {
 /// What a finger going sideways on an upright control does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Sideways {
-    /// Nothing of its own: the value follows the finger from the start.
+    /// Moves the value too, which follows the finger from the start: a
+    /// handle on a curve.
     Turns,
     /// Turns the screen's banks of sliders.
     Banks,
-    /// Leaves the value alone until the finger goes up or down.
-    Rests,
+    /// Scrolls what the control stands on, a row of pedals or the view, and
+    /// leaves the value alone.
+    Scrolls,
     /// Slides the rail of track keys, which the control stands on, as the
     /// wheel's sideways turn does.
     Slides,

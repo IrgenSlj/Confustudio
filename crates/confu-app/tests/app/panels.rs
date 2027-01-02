@@ -490,3 +490,42 @@ fn device_a_drawer_covers_the_tapes() {
     }
     assert!(d.shows(Text::NoSoundYet.name()), "the track is a sampler");
 }
+
+/// The instrument's panel stays as another console is taken in hand, and is
+/// there as the first is taken again: the track in focus is the same.
+#[test]
+fn the_instrument_panel_stays_on_another_console() {
+    let panel = Text::ReplaceInstrument.name();
+    let open = |window: Vec2, on_pads: bool| {
+        let mut d = Driver::sized(window);
+        if on_pads {
+            d.app.settings(super::bay::ON);
+        }
+        d.focus_track("Bass");
+        d.tap(Text::InstrumentKey.name());
+        d.frame(Vec::new());
+        d
+    };
+    let take = |d: &mut Driver, key: &str| {
+        d.tap(key);
+        d.frame(Vec::new());
+        d.frame(Vec::new());
+    };
+    for on_pads in [false, true] {
+        let mut d = open(vec2(1800.0, 1000.0), on_pads);
+        assert!(d.shows(panel));
+        for console in ["MIXER", "PLAYER", "GROOVER"] {
+            take(&mut d, console);
+            assert!(d.shows(panel), "on {console}, on the pads: {on_pads}");
+        }
+        // Side by side, one that covers no neighbour stays.
+        take(&mut d, Text::DecksView.name());
+        assert_eq!(d.shows(panel), on_pads);
+    }
+
+    // On a phone nothing lies over the other console, and the keys under it
+    // stay.
+    let mut d = open(vec2(390.0, 844.0), true);
+    take(&mut d, "MIXER");
+    assert!(d.shows(Text::ZoomIn.name()) && !d.shows(panel));
+}

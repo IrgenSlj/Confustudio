@@ -363,7 +363,7 @@ fn roll_scale_dials_set_the_song_and_every_melodic_tracks_pads_follow() {
     let before = scale(&d);
     assert_eq!((before.key, before.shape), (9, Shape::Minor), "the song's");
     // A push and a drag up turns the key two notes on, in one step.
-    d.drag_by(Text::SongKey.name(), vec2(0.0, -28.0 * d.scale()));
+    d.drag_by(Text::SongKey.name(), vec2(0.0, -28.0 * d.scale() - SLOP));
     d.frame(Vec::new());
     assert_eq!(scale(&d).key, 11);
     d.key("KeyZ", Modifiers::COMMAND);

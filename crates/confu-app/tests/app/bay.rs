@@ -7,10 +7,10 @@ use super::*;
 use confu_song::{Block, BlockId, Chain};
 
 /// Settings with the panels on the pads.
-const ON: &str = r#"{"version":1,"on_pads":true}"#;
+pub(super) const ON: &str = r#"{"version":1,"on_pads":true}"#;
 
 /// The machines there are to choose.
-const MACHINES: [&str; 13] = [
+pub(super) const MACHINES: [&str; 13] = [
     "Kit",
     "Sampler",
     "Piano",
@@ -26,6 +26,22 @@ const MACHINES: [&str; 13] = [
     "Clap",
 ];
 
+/// The bass track playing `machine`, its page on the pads' place.
+pub(super) fn instrument(machine: &str) -> Driver {
+    let mut d = driver(vec2(1500.0, 2010.0));
+    d.focus_track("Bass");
+    press(&mut d, Text::InstrumentKey.name());
+    if machine != "Synth" {
+        press(&mut d, Text::ReplaceInstrument.name());
+        let list = controls(&d, Text::MachinePicker.name(), &[Role::Button]);
+        let tile = list.iter().find(|(name, _)| name == machine);
+        let (_, at) = tile.unwrap_or_else(|| panic!("no {machine} in {list:?}"));
+        d.tap_at(at.center() * d.scale());
+    }
+    d.frame(Vec::new());
+    d
+}
+
 fn driver(window: Vec2) -> Driver {
     let mut d = Driver::sized(window);
     d.app.settings(ON);
@@ -35,12 +51,21 @@ fn driver(window: Vec2) -> Driver {
 
 /// The device in a tall window, `track` in hand and its effects on the
 /// pads.
-fn effects(track: &str) -> Driver {
+pub(super) fn effects(track: &str) -> Driver {
     let mut d = driver(vec2(1000.0, 1340.0));
     d.focus_track(track);
     d.key("KeyT", Modifiers::NONE);
     d.frame(Vec::new());
     d
+}
+
+/// The names of the pedals one can add.
+pub(super) fn addable() -> Vec<String> {
+    let mut d = effects("Bass");
+    press(&mut d, Text::AddEffect.name());
+    let tiles = controls(&d, Text::AvailablePedals.name(), &[Role::Button]);
+    assert!(tiles.len() > 10, "{tiles:?}");
+    tiles.into_iter().map(|(name, _)| name).collect()
 }
 
 /// The names of `track`'s pedals.
@@ -70,7 +95,7 @@ const TURNS: &[Role] = &[Role::Slider, Role::RadioGroup, Role::CheckBox, Role::S
 
 /// Every control of one of `roles` inside the node `label`, with where it
 /// is.
-fn controls(d: &Driver, label: &str, roles: &[Role]) -> Vec<(String, Rect)> {
+pub(super) fn controls(d: &Driver, label: &str, roles: &[Role]) -> Vec<(String, Rect)> {
     let of = |id: NodeId| d.nodes.iter().find(|(at, _)| *at == id).map(|(_, n)| n);
     let mut left: Vec<NodeId> = d.node(label).children().to_vec();
     let mut all = Vec::new();
@@ -125,17 +150,7 @@ fn pattern_d5_the_panels_take_the_pads_place_and_give_it_back() {
 #[test]
 fn pattern_d5_an_instruments_page_has_every_control_of_its_panel() {
     for machine in MACHINES {
-        let mut d = driver(vec2(1500.0, 2010.0));
-        d.focus_track("Bass");
-        press(&mut d, Text::InstrumentKey.name());
-        if machine != "Synth" {
-            press(&mut d, Text::ReplaceInstrument.name());
-            let list = controls(&d, Text::MachinePicker.name(), &[Role::Button]);
-            let tile = list.iter().find(|(name, _)| name == machine);
-            let (_, at) = tile.unwrap_or_else(|| panic!("no {machine} in {list:?}"));
-            d.tap_at(at.center() * d.scale());
-        }
-        d.frame(Vec::new());
+        let d = instrument(machine);
         let project = d.app.session().project();
         let target = project.tracks()[d.track("Bass")].target;
         let voice = project.topology().voice(target).expect("a voice");
@@ -307,6 +322,88 @@ fn pattern_d5_the_row_of_pedals_scrolls_by_finger_and_wheel() {
     d.frame(Vec::new());
     assert_eq!(picked(&d).as_deref(), Some(all[2]));
     assert_eq!(left(&d, all[2]), was, "it stays under the finger");
+}
+
+/// Each pedal of the row has its presets, its place, its grip and the key
+/// that takes it off over it, as in the side panel. The grip moves it past
+/// its neighbour, and a finger that goes sideways on a knob scrolls the row.
+#[test]
+fn pattern_d5_a_pedal_on_the_pads_has_its_presets_grip_and_remove_key() {
+    // The tray beside the row has a remove key too: the head's is higher.
+    let head = |d: &Driver, label: &str| {
+        let named = (d.nodes.iter()).filter(|(_, n)| d.name(n).as_deref() == Some(label));
+        let all = named.filter_map(|(_, n)| n.bounds());
+        all.min_by(|a, b| a.y0.total_cmp(&b.y0)).expect("bounds")
+    };
+    let middle = |d: &Driver, label: &str| {
+        let b = head(d, label);
+        pos2((b.x0 + b.x1) as f32, (b.y0 + b.y1) as f32) * d.scale() / 2.0
+    };
+    let mut d = effects("Bass");
+    for pedal in ["BadDog", "BatCat", "Partizan", "Psychotonic"] {
+        press(&mut d, Text::AddEffect.name());
+        press(&mut d, pedal);
+    }
+    let all = chain(&d, "Bass");
+    press(&mut d, &Text::PickSaid.with(all[0]));
+    for (n, name) in all.iter().take(2).enumerate() {
+        for label in [
+            Text::SoundPresets.with(name),
+            Text::MovePedal.with(name),
+            Text::RemoveSaid.with(name),
+            Text::PedalPlace.with(n + 1),
+        ] {
+            let at = head(&d, &label);
+            let face = d.node(name).bounds().expect("bounds");
+            assert!(at.y1 <= face.y0 + 1.0, "{label}: {at:?} over {face:?}");
+        }
+    }
+
+    let (from, to) = (
+        middle(&d, &Text::MovePedal.with(all[0])),
+        middle(&d, &Text::RemoveSaid.with(all[1])),
+    );
+    d.down(from);
+    for k in 1..=6 {
+        d.moved(from.lerp(to, k as f32 / 6.0));
+    }
+    d.up(to);
+    d.frame(Vec::new());
+    let moved = chain(&d, "Bass");
+    assert_eq!(moved[..2], [all[1], all[0]], "the grip moved it");
+
+    let cross = middle(&d, &Text::RemoveSaid.with(moved[0]));
+    d.tap_at(cross);
+    d.frame(Vec::new());
+    assert_eq!(chain(&d, "Bass"), moved[1..]);
+
+    // The pedal itself, and a knob on it.
+    let pedal = |d: &Driver| {
+        let named = |n: &Node| n.role() == Role::Group && d.name(n).as_deref() == Some(moved[1]);
+        let node = d.nodes.iter().find(|(_, n)| named(n));
+        node.and_then(|(_, n)| n.bounds()).expect("the pedal")
+    };
+    let of = pedal(&d);
+    let knobs = d.nodes.iter().filter(|(_, n)| n.role() == Role::Slider);
+    let (knob, at) = knobs
+        .filter_map(|(_, n)| Some((d.name(n)?, n.bounds()?)))
+        .find(|(_, b)| b.x0 >= of.x0 && b.x1 <= of.x1 && b.y0 >= of.y0 && b.y1 <= of.y1)
+        .expect("a knob");
+    let at = pos2((at.x0 + at.x1) as f32, (at.y0 + at.y1) as f32) * d.scale() / 2.0;
+    let reads = d.node(&knob).numeric_value();
+    for (phase, by) in [
+        (Phase::Down, 0.0),
+        (Phase::Move, 60.0),
+        (Phase::Move, 120.0),
+        (Phase::Up, 120.0),
+    ] {
+        d.fingers(&[(1, phase, at - vec2(by, 0.0))]);
+    }
+    d.frame(Vec::new());
+    let now = pedal(&d);
+    // Its left end goes out of sight.
+    assert!(now.x1 < of.x1 - 60.0, "the row scrolled: {of:?} {now:?}");
+    assert_eq!(d.node(&knob).numeric_value(), reads, "{knob} stays");
 }
 
 /// The master's chain ends on the limiter, which no key here changes; a

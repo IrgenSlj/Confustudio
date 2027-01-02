@@ -94,8 +94,8 @@ fn a_finger_on_a_phone_turns_it_as_far_as_its_own_way() {
     d.bring(Text::TrackFine.name());
     let at = d.centre(Text::TrackFine.name());
     d.fingers(&[(1, Phase::Down, at)]);
-    d.fingers(&[(1, Phase::Move, at + vec2(0.0, -30.0))]);
-    d.fingers(&[(1, Phase::Up, at + vec2(0.0, -30.0))]);
+    d.fingers(&[(1, Phase::Move, at - vec2(0.0, SLOP + 30.0))]);
+    d.fingers(&[(1, Phase::Up, at - vec2(0.0, SLOP + 30.0))]);
     d.frame(Vec::new());
     let tuned = cents(&d, "Bass");
     assert!((10.0..=15.0).contains(&tuned), "30 points up: {tuned}");

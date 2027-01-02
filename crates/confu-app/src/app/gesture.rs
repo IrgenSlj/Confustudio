@@ -1,7 +1,9 @@
 //! Gestures: the kernel's output moved onto the controls and the view.
 
+use super::scrolls::Goes;
 use super::*;
 use crate::control::{Dial, Target};
+use crate::pull::{across, slack};
 
 impl App {
     /// Moves the controls and the view as the kernel says. Returns whether
@@ -14,8 +16,14 @@ impl App {
                 continue;
             }
             let twice = self.twice.follow(&record, now_ms);
+            if let Out::End { hold } | Out::Cancel { hold } = record {
+                self.scrolls.end(hold);
+            }
             match record {
                 Out::Begin { hold, owner, at } if self.views.owns(owner) => {
+                    if self.views.faces.upright(owner) {
+                        self.scrolls.watch(hold, at);
+                    }
                     let at = pos2(at.x, at.y) / self.scale;
                     changed |= self.finger(
                         Finger::Down {
@@ -105,7 +113,19 @@ impl App {
                     self.sounding.bend(hold.0, [at.x, at.y], &mut shapes);
                     self.out.shapes(&shapes);
                 }
+                Out::Move { hold, at } if self.scrolls.moves(hold) => {
+                    changed |= self.carry(hold, at);
+                }
                 Out::Move { hold, at } if self.views.has(hold.0) => {
+                    let at = match self.scrolls.goes(hold, at) {
+                        Goes::Nowhere => continue,
+                        Goes::To(at) => at,
+                        Goes::Across(start) => {
+                            changed |= self.finger(Finger::Cancel { hold: hold.0 }, now_ms);
+                            changed |= self.scroll(hold, start, at);
+                            continue;
+                        }
+                    };
                     let at = pos2(at.x, at.y) / self.scale;
                     changed |= self.finger(Finger::Move { hold: hold.0, at }, now_ms);
                 }
@@ -116,6 +136,11 @@ impl App {
                 }
                 Out::Move { hold, at } if self.pulls.has(hold) => {
                     self.pulls.moved(hold, at);
+                    let goes = self.pulls.sideways(hold);
+                    if let Some((_, start)) = goes.filter(|on| self.dials.contains(&on.0)) {
+                        self.pulls.end(hold, pull::State::Cancelled);
+                        self.scroll(hold, start, at);
+                    }
                     changed = true;
                 }
                 Out::Move { hold, at } => {
@@ -306,37 +331,39 @@ impl App {
     }
 
     /// Takes the move of a finger that does not turn its control: before
-    /// it has gone [`SLOP`] up or down, or as it swipes the screen's banks
-    /// or slides the rail, clearly sideways. A finger rolls as it presses, so up or down wins:
-    /// a swipe goes twice as far across. Returns whether anything changed,
-    /// or `None` where the value moves.
+    /// it has shown its [way](across), or as it swipes the screen's banks,
+    /// slides the rail or scrolls what the control stands on. Returns
+    /// whether anything changed, or `None` where the value moves.
     fn swipe(&mut self, hold: Hold, at: Point) -> Option<bool> {
         let g = self.grips.iter_mut().find(|g| g.hold == hold)?;
         let sideways = g.control.sideways;
         let turns = sideways == Sideways::Turns;
-        if turns && g.locks.is_none() {
-            return None;
-        }
         let d = vec2(at.x - g.start.x, at.y - g.start.y);
         if g.across.is_none() {
-            let (across, along) = (d.x.abs(), d.y.abs());
             if turns {
-                // A tap lets a scene's lock go, so a turn begins after it.
+                // Any way turns it, from here on: nothing jumps.
                 if d.length() >= SLOP {
                     g.across = Some(false);
-                    g.start = at;
+                    let slack = d.normalized() * SLOP;
+                    g.start = Point::new(g.start.x + slack.x, g.start.y + slack.y);
                 }
-            } else if sideways != Sideways::Rests && across >= SLOP && across > 2.0 * along {
-                g.across = Some(true);
-            } else if along >= SLOP {
-                g.across = Some(false);
-                // The slide starts from here, so the value does not jump.
-                g.start.y += SLOP * d.y.signum();
+            } else {
+                g.across = across(d);
+                if g.across == Some(false) {
+                    g.start.y += slack(d);
+                }
             }
         }
         match g.across {
             None => Some(false),
             Some(false) => None,
+            Some(true) if sideways == Sideways::Scrolls => {
+                let grip = self.release(hold)?;
+                if grip.locks.is_none() {
+                    self.call_off(grip.gesture).ok();
+                }
+                Some(self.scroll(hold, grip.start, at))
+            }
             Some(true) if sideways == Sideways::Slides => {
                 g.start.x = at.x;
                 Some(self.slide(-d.x / self.scale))

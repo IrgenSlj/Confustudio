@@ -138,6 +138,7 @@ mod moves;
 mod perform;
 mod saving;
 mod scene;
+mod scrolls;
 mod sheets;
 mod sound;
 mod studio;
@@ -254,6 +255,10 @@ pub struct App {
     zones: Vec<Zone>,
     /// The kernel's holds on controls.
     grips: Vec<Grip>,
+    /// The owners of the dials, which turn up and down alone.
+    dials: Vec<u64>,
+    /// The fingers that scroll from a control they went sideways on.
+    scrolls: scrolls::Scrolls,
     /// The scene held on the performance strip, and the gesture that every
     /// lock of the hold goes on.
     locking: Option<(usize, u64)>,
@@ -431,6 +436,8 @@ impl App {
             controls: Vec::new(),
             zones: Vec::new(),
             grips: Vec::new(),
+            dials: Vec::new(),
+            scrolls: scrolls::Scrolls::default(),
             locking: None,
             gesture: 0,
             speaker: Speaker::new(font, grille.cols),

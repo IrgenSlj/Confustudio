@@ -14,7 +14,7 @@ use crate::cuts::Before;
 use crate::keys;
 use crate::play::Function;
 use crate::presets::Answer;
-use crate::set::Change;
+use crate::set::{Change, Product};
 use crate::settings::Settings;
 use crate::stage::Shows;
 use confu_assets::parts::Auto;
@@ -539,6 +539,19 @@ pub struct Panels {
 }
 
 impl Panels {
+    /// Those of them that stand beside `product`, where GB-1's go on its pads
+    /// or not, and lie over the whole window as a `drawer` or not. The track
+    /// in hand is the same whichever console is, so its instrument stays
+    /// beside another one too, where it covers nothing.
+    pub(crate) fn beside(self, product: Product, on_pads: bool, drawer: bool) -> Self {
+        let own = product == Product::Gb1;
+        Self {
+            instrument: self.instrument && if own { !on_pads } else { !drawer },
+            effects: self.effects && own && !on_pads,
+            pedals: self.pedals && matches!(product, Product::Mx1(_)),
+        }
+    }
+
     /// Whether either is open.
     pub fn any(self) -> bool {
         self.instrument || self.effects || self.pedals

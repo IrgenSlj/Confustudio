@@ -422,6 +422,7 @@ fn every_point_of_a_picture_moves_its_sliders_under_the_finger() {
                 assert_ne!(before[n], after[n], "{bank}: {point} moves {slider}");
             }
             let gone = d.centre(point) - from;
+            let by = *by - by.normalized() * SLOP;
             for (axis, exact) in exact.iter().enumerate() {
                 let (gone, by) = (gone[axis], by[axis]);
                 assert!(

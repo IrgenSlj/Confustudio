@@ -93,13 +93,14 @@ pub(crate) fn turn(
     let range = &dial.range;
     let within = |v: i32| v.clamp(*range.start(), *range.end());
     if let Some(value) = dial.value {
+        asks.dials.push(r.id.value());
         let pull = pull::of(ui, &r);
         if let Some(pull) = pull {
             if pull.began {
                 ui.data_mut(|d| d.insert_temp(id, value));
             }
             let from: i32 = ui.data(|d| d.get_temp(id)).unwrap_or(value);
-            let by = locks::quickened(-pull.gone.y / long) / dial.unit;
+            let by = locks::quickened(-pull.turned / long) / dial.unit;
             let key = r.id.value();
             let step = turn(within(from + by.round() as i32));
             asks.actions.extend(match pull.state {

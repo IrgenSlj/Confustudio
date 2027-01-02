@@ -13,10 +13,10 @@ use crate::action::Action;
 use crate::app::glide;
 use crate::asks::{Asks, pressed, tip};
 use crate::product;
-use crate::stage::{Shows, Stage, TAPE};
+use crate::stage::{STICK, Shows, Stage, TAPE};
 use crate::view::{Bench, ZOOM_IN};
 
-/// Between two of them; on both sides of a word, as a part of the key's
+/// Between two of them; on both sides of a word, as a part of a tape's
 /// height, and the least where there is no room for that. In pixels, as all
 /// here.
 const GAP: f32 = 8.0;
@@ -26,7 +26,7 @@ const LEAST: f32 = 7.0;
 const WORD: [f32; 2] = [9.0, 20.0];
 /// The joystick's base, its ball and the lip on the ball's lower edge; how
 /// much of the lean the ball shows in it.
-const BASE: f32 = 36.0;
+const BASE: f32 = STICK;
 const BALL: f32 = 19.0;
 const LIP: f32 = 1.5;
 const LEANS: f32 = 0.7;
@@ -49,13 +49,15 @@ pub(crate) fn show(ui: &Ui, tokens: &Tokens, bench: Bench, asks: &mut Asks) {
         let job = crate::side::name(word, size * point, colour(ink));
         ui.painter().layout_job(job)
     };
-    let size = (product::NAME / TAPE * row.height()).clamp(WORD[0], WORD[1]);
+    // Their words are as large as a tape's.
+    let tape = Stage::tape(window);
+    let size = (product::NAME / TAPE * tape).clamp(WORD[0], WORD[1]);
     let longest = [Text::DecksView, Text::ConsoleView, Text::Fit, Text::ZoomIn]
         .map(|text| word(text, size, c.milk_50).size().x * bench.scale)
         .into_iter()
         .fold(0.0, f32::max);
     let most = (row.width() - BASE - GAP) / 3.0 - GAP;
-    let wide = (longest + SIDES * row.height()).min(most);
+    let wide = (longest + SIDES * tape).min(most);
     let size = size * ((wide - 2.0 * LEAST) / longest).min(1.0);
 
     // A finger takes each down to the window's edge and halfway to its

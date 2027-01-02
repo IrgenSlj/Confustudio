@@ -61,7 +61,7 @@ pub(super) fn show(ui: &Ui, row: Rect, track: &Track, lfo: BlockId, look: &Look,
             caption,
             value: Some(scale.place(&param, param.value(project))),
             range: 0..=scale.last(),
-            rest: None,
+            rest: Some(scale.place(&param, f64::from(param.descriptor.default))),
             unit: if scale.last() < 20 { FEW } else { MANY },
             stride: 10,
             shown: &|v| {

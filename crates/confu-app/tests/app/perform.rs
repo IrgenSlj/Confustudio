@@ -251,7 +251,16 @@ fn perform_stick_routes_pushes_a_synth_a_drum_and_a_mix_and_springs_back() {
     d.fingers(&[(7, Phase::Move, at - vec2(0.0, 2.0 * reach))]);
     assert_eq!(d.pushes(), [("bend", 0.5)], "two semitones of four");
     d.fingers(&[(7, Phase::Move, at + vec2(0.0, reach))]);
-    assert_eq!(d.pushes(), [("bend", -0.5)]);
+    // A whole reach, but for what rounding takes off the finger's place.
+    let pushed = |d: &Driver, id: &str, by: f32| {
+        let pushes = d.pushes();
+        let near = |p: &(&str, f32)| p.0 == id && (p.1 - by).abs() < 1e-5;
+        assert!(
+            pushes.len() == 1 && near(&pushes[0]),
+            "{id} {by}: {pushes:?}"
+        );
+    };
+    pushed(&d, "bend", -0.5);
     d.fingers(&[(7, Phase::Move, at - vec2(reach / 2.0, 0.0))]);
     let [("vibrato", by)] = d.pushes()[..] else {
         panic!("{:?}", d.pushes());
@@ -267,7 +276,7 @@ fn perform_stick_routes_pushes_a_synth_a_drum_and_a_mix_and_springs_back() {
     let rest = d.values();
     d.fingers(&[(7, Phase::Down, at)]);
     d.fingers(&[(7, Phase::Move, at + vec2(0.0, reach))]);
-    assert_eq!(d.pushes(), [("kick_tune", -0.25)]);
+    pushed(&d, "kick_tune", -0.25);
     d.fingers(&[(7, Phase::Move, at + vec2(2.0 * reach, 0.0))]);
     assert_eq!(d.pushes(), [("kick_decay", 0.5)]);
     d.fingers(&[(7, Phase::Cancel, at)]);

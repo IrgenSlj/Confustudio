@@ -103,7 +103,7 @@ fn the_tapes_come_out_from_behind_the_console_over_its_keys() {
         assert!(foot > console.top() + 2.0, "none of it is behind: {foot}");
         let tall = if window == PHONE { 52.2 * one } else { 24.0 };
         // Its solid part ends half a pixel inside each soft edge.
-        assert!((key.height() + 1.0 - tall).abs() < 0.5, "{key:?}");
+        assert!((key.height() + 1.0 - 36.0).abs() < 0.5, "{key:?}");
         top.retain(|y| *y < console.top() - 0.7 * tall);
         let shows = console.top() - top.iter().sum::<f32>() / top.len() as f32;
         assert!((shows - tall).abs() < 0.5, "tapes {shows}, not {tall}");

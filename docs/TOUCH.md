@@ -19,6 +19,8 @@ through `ui.pointer` ([Control protocol](CONTROL-PROTOCOL.md#methods)).
    - The owner is the control the finger landed on, or the bench.
    - The finger keeps its owner when it slides off the control.
    - Ownership never passes to another finger.
+   - A key takes its press from any finger, whatever the others hold: a
+     thumb on the bench may just be carrying the tablet.
    - There is no global "active control".
 3. **A second finger on an owned control** follows that control's policy:
 
@@ -40,21 +42,33 @@ through `ui.pointer` ([Control protocol](CONTROL-PROTOCOL.md#methods)).
    stop and holds release.
 6. **Distances are pixels of the glass**, whatever the scale. A press
    that moves less than 8 is a tap.
-7. **A thumb rolls as it presses.** On the mixer's knobs and faders and on
-   the screen's sliders the value waits until the finger has gone 8 pixels
-   up or down, then follows it with no jump. Sideways, the mixer's slide
-   the row of tracks and the screen's turn the bank, once the finger has
-   gone twice as far across as along.
-   What scrolls also waits for 8 pixels, then stays under the finger; a
-   finger that lands on a key there scrolls what the key lies on.
-8. **A double tap on a knob, a slider or a fader puts it back** to its
-   default, as Delete does: one undo step. The exceptions have another use
-   for taps: the tempo counts them, the scene fader's cap goes to its
-   middle, and a point on the EQ turns its band off.
+7. **A thumb rolls as it presses.** What a control does waits until the
+   finger has gone 8 pixels one way; then it follows with no jump. What
+   scrolls waits for 8 pixels too, then stays under the finger; a finger
+   that lands on a key there scrolls what the key lies on.
+8. **Every control that holds a value obeys
+   [one table](#a-control-that-holds-a-value)**, on every console.
 9. **Contacts are filtered:**
    - Contacts larger than a finger count as a palm and are ignored, where
      the platform reports contact size.
    - A pen counts as a precise finger.
+
+## A control that holds a value
+
+A knob, a slider, a fader, and a key or a readout that shows a number:
+
+| What the hand does | What happens |
+| --- | --- |
+| A tap, or a press that rolls a little | Nothing: the value stays. |
+| A finger goes up or down | The value follows, from where it stood. |
+| A finger goes sideways, twice as far as along | The value stays. What the control stands on scrolls: a row of pedals, the mixer's tracks, the screen's bank; else the view, zoomed in. |
+| The wheel over it | It turns the value. A sideways swipe scrolls, as the finger does. |
+| A double tap | It goes back to its default, as Delete does: one undo step. |
+
+A control that lies across, as a crossfader, follows the finger across. One
+test walks every screen of every console and tries each row on each control
+it finds (`crates/confu-app/tests/app/gestures.rs`). What differs on purpose
+stands there in one list, each with its reason.
 
 ## Waves
 
@@ -85,8 +99,8 @@ On a deck's screen, wherever a wave shows:
   the bench shows around it. Every product shows at the scale the
   widest fits, so a narrower mixer is narrower on screen, never closer.
   At rest the device is centred across; its side keys reach almost to the
-  window's edges. The keys under it, DECKS, FIT and ZOOM IN, are 52 pixels
-  tall and equally wide at every zoom and end at the right edge of the
+  window's edges. The keys under it, DECKS, FIT and ZOOM IN, are as tall
+  as the joystick, 36 pixels, and equally wide at every zoom and end at the right edge of the
   widest device in the middle; FIT shows while zoomed in, and ZOOM IN, the
   last, never moves. As much bench lies between them and the device as over
   the tapes, and twice that under them: a phone's browser keeps the taps
@@ -132,7 +146,8 @@ On a deck's screen, wherever a wave shows:
   in, so there is something to grab for panning.
 
 **Rules (decided):**
-- A finger on a control never moves the view.
+- A finger on a control moves the view only sideways, where the control
+  has no use for that and nothing under it scrolls.
 - A finger on the bench never changes the sound.
 - Grab areas are part of each face's layout, not leftover space.
   `confu-surface` records them as named zones, so every skin keeps them.

@@ -56,8 +56,8 @@ pub(crate) fn dots(painter: &Painter, rect: Rect, ink: Color32) {
 }
 
 /// The grip of the section `index` named `name`, in `rect`, among the
-/// sections drawn in `slots`, its dots in `ink`: where the player moved it,
-/// if they did.
+/// sections drawn in `slots`, one under the other or side by side, its dots
+/// in `ink`: where the player moved it, if they did.
 pub fn grip(
     ui: &mut Ui,
     (rect, clip): (Rect, Rect),
@@ -80,30 +80,39 @@ pub fn grip(
     dots(&painter.with_clip_rect(clip), rect, ink);
     ring(ui, &r, tokens);
     let last = slots.len().saturating_sub(1);
+    let across = matches!(slots, [a, b, ..] if b.left() >= a.right());
     let mut to = None;
     if r.has_focus() {
         // Alt and the arrows move it; the arrows alone keep the focus.
         let filter = EventFilter {
-            vertical_arrows: true,
+            vertical_arrows: !across,
+            horizontal_arrows: across,
             ..EventFilter::default()
         };
         ui.memory_mut(|m| m.set_focus_lock_filter(r.id, filter));
-        let (up, down) = ui.input_mut(|i| {
+        let [back, on] = match across {
+            true => [Key::ArrowLeft, Key::ArrowRight],
+            false => [Key::ArrowUp, Key::ArrowDown],
+        };
+        let (back, on) = ui.input_mut(|i| {
             (
-                i.consume_key(Modifiers::ALT, Key::ArrowUp),
-                i.consume_key(Modifiers::ALT, Key::ArrowDown),
+                i.consume_key(Modifiers::ALT, back),
+                i.consume_key(Modifiers::ALT, on),
             )
         });
-        if up && index > 0 {
+        if back && index > 0 {
             to = Some(index - 1);
-        } else if down && index < last {
+        } else if on && index < last {
             to = Some(index + 1);
         }
     }
     // A drag drops it on the section the finger is over.
     let over = pull.and_then(|pull| {
-        let below = slots.iter().position(|s| pull.at.y < s.bottom());
-        let at = below.unwrap_or(last);
+        let before = |s: &Rect| match across {
+            true => pull.at.x < s.right(),
+            false => pull.at.y < s.bottom(),
+        };
+        let at = slots.iter().position(before).unwrap_or(last);
         (at != index).then_some((at, pull.state))
     });
     match over {

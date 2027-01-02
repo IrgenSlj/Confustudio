@@ -31,7 +31,8 @@ impl App {
         // Zoomed in, the keys lie over the device: they make way for a finger
         // on the pads. At fit they have the bench to themselves.
         let aside = !self.stage.fitted() && self.aside.left(now_ms).is_some();
-        let bare = !(aside || drawer_layout && self.views.panels.any());
+        let beside = (self.views.panels).beside(product, self.settings.on_pads, drawer_layout);
+        let bare = !(aside || drawer_layout && beside.any());
         // A phone on its side has no height for the joystick. One that is
         // held stays while the others play.
         let stick = !self.stage.fitted() && !stage::sideways(self.window);
@@ -65,12 +66,15 @@ impl App {
 
     /// Shows what `shows` asks for, or the console in hand alone again if
     /// it does already. Where several stand, a panel would lie over the one
-    /// beside its own, so the panels shut.
+    /// beside its own, so the panels shut, but for those on GB-1's pads.
     pub(super) fn switch_bench(&mut self, shows: Shows) -> bool {
         let shown = self.stage.shows() == shows;
         let shows = if shown { Shows::One } else { shows };
         if shows != Shows::One {
-            self.views.panels = Panels::default();
+            let stay = self.settings.on_pads;
+            self.views.panels.instrument &= stay;
+            self.views.panels.effects &= stay;
+            self.views.panels.pedals = false;
         }
         self.view(self.fit(shows))
     }

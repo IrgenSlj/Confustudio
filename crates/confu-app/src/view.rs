@@ -235,7 +235,7 @@ pub fn show(
         .show(ui, |ui| consoles.stand(ui, bench, looks));
     // After the device, so the keyboard reaches the set's bar last. A drawer
     // lies where it stands.
-    if !(bench.drawer_layout && consoles.middle.views.panels.any()) {
+    if !(bench.drawer_layout && consoles.beside(bench).any()) {
         product::bar(ui, tokens, bench, consoles.asks);
     }
     crate::foot::show(ui, tokens, bench, consoles.asks);

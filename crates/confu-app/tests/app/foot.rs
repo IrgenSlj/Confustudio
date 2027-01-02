@@ -29,6 +29,31 @@ fn zoom_in_stays_where_it_is() {
     }
 }
 
+/// The keys are as tall as the joystick beside them, and as wide as their
+/// words need.
+#[test]
+fn the_keys_are_as_tall_as_the_joystick() {
+    for window in [
+        vec2(390.0, 844.0),
+        vec2(1180.0, 820.0),
+        vec2(1500.0, 1000.0),
+    ] {
+        let mut d = Driver::sized(window);
+        d.frame(Vec::new());
+        let key = d.centre(Text::ZoomIn.name());
+        let row = confu_app::stage::Stage::keys(window);
+        assert!((row.height() - 36.0).abs() < 0.1, "{row:?}");
+        let (shapes, _) = &d.drawn;
+        let boxes = shapes.iter().filter_map(|s| match &s.shape {
+            egui::Shape::Rect(b) => Some(b.rect * d.scale()),
+            _ => None,
+        });
+        let on_key = |b: &Rect| b.contains(pos2(key.x, row.center().y)) && b.width() < 200.0;
+        let face = boxes.filter(on_key).last().expect("the key's face");
+        assert!((face.height() - 36.0).abs() < 0.1, "{face:?} in {window:?}");
+    }
+}
+
 /// The joystick glides the view, right as it is pushed right, while a
 /// second finger plays the pads; let go, the view stops, and no part of the
 /// sound has changed. The arrow keys move it too.
@@ -82,4 +107,108 @@ fn the_joystick_moves_the_view_while_the_pads_play() {
     d.key("ArrowDown", Modifiers::NONE);
     d.frame(Vec::new());
     assert!(play(&d).y < rest.y - 20.0, "{rest:?} to {:?}", play(&d));
+}
+
+/// What a page sends for a finger: its contact for the kernel, and egui's
+/// pointer and touch.
+fn finger(d: &mut Driver, phases: &[Phase], at: Pos2) {
+    let mut events = Vec::new();
+    for &phase in phases {
+        let (touch, pressed) = match phase {
+            Phase::Down => (egui::TouchPhase::Start, true),
+            _ => (egui::TouchPhase::End, false),
+        };
+        events.extend([
+            Event::Touch {
+                device_id: egui::TouchDeviceId(1),
+                id: egui::TouchId(7),
+                phase: touch,
+                pos: at,
+                force: None,
+            },
+            Event::PointerMoved(at),
+            button(at, pressed),
+        ]);
+        if !pressed {
+            events.push(Event::PointerGone);
+        }
+    }
+    let touches = phases.iter().map(|&p| touch(7, p, at)).collect();
+    d.step(events, touches);
+}
+
+/// A key under the device and PLAY take their press from any finger, while
+/// another one plays a pad, holds a knob or rests on the bench.
+#[test]
+fn a_key_takes_its_press_while_another_finger_rests() {
+    for window in [vec2(390.0, 844.0), vec2(1180.0, 820.0)] {
+        for rests in ["Step 6", "Tempo"] {
+            for key in [Text::ZoomIn, Text::DecksView, Text::Play] {
+                let mut d = Driver::sized(window);
+                d.frame(Vec::new());
+                let (first, at) = (d.centre(rests), d.centre(key.name()));
+                let was = d.scale();
+                finger(&mut d, &[Phase::Down], first);
+                d.idle(100.0);
+                let second = |phase, touch_phase| {
+                    let event = Event::Touch {
+                        device_id: egui::TouchDeviceId(1),
+                        id: egui::TouchId(8),
+                        phase: touch_phase,
+                        pos: at,
+                        force: None,
+                    };
+                    (vec![event], vec![touch(8, phase, at)])
+                };
+                let (events, touches) = second(Phase::Down, egui::TouchPhase::Start);
+                d.step(events, touches);
+                d.idle(50.0);
+                let (events, touches) = second(Phase::Up, egui::TouchPhase::End);
+                d.step(events, touches);
+                d.idle(50.0);
+                let done = match key {
+                    // Closer, the keys make way for the finger on a pad.
+                    Text::ZoomIn => d.scale() > was,
+                    Text::DecksView => d.shows(Text::ConsoleView.name()),
+                    _ => d.playing(),
+                };
+                assert!(done, "{key:?} in {window:?} with a finger on {rests}");
+            }
+        }
+    }
+}
+
+/// A finger on a key under the device or on PLAY acts once, where it lands,
+/// however short or long it stays and wherever on the key it is.
+#[test]
+fn a_finger_that_stands_still_presses_a_key_once() {
+    for window in [vec2(390.0, 844.0), vec2(1180.0, 820.0)] {
+        for held in [0.0, 60.0, 400.0, 1500.0] {
+            for key in [Text::ZoomIn, Text::DecksView, Text::Play] {
+                let mut d = Driver::sized(window);
+                d.frame(Vec::new());
+                let at = d.centre(key.name());
+                if held == 0.0 {
+                    finger(&mut d, &[Phase::Down, Phase::Up], at);
+                } else {
+                    finger(&mut d, &[Phase::Down], at);
+                    d.frame(Vec::new());
+                    d.frame(Vec::new());
+                    let once = (d.scale(), d.playing());
+                    d.idle(held);
+                    let now = (d.scale(), d.playing());
+                    assert_eq!(now, once, "{key:?} held {held} ms");
+                    finger(&mut d, &[Phase::Up], at);
+                }
+                d.frame(Vec::new());
+                d.frame(Vec::new());
+                let done = match key {
+                    Text::ZoomIn => d.shows(Text::Fit.name()),
+                    Text::DecksView => d.shows(Text::ConsoleView.name()),
+                    _ => d.playing(),
+                };
+                assert!(done, "{key:?} held {held} ms in {window:?}");
+            }
+        }
+    }
 }

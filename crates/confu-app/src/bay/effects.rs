@@ -7,6 +7,7 @@
 use super::*;
 use crate::board;
 use crate::pedal::Form;
+use crate::stripe::{self, Stands};
 use confu_session::Select;
 use confu_song::{Block, MAX_BLOCKS, add_pedal, descriptor, starting};
 use confu_widgets::tokens::Rgba;
@@ -48,9 +49,10 @@ struct Row {
 }
 
 impl Row {
-    /// As tall as `room` is, and never wider than it.
+    /// As tall as `room` is with each one's stripe over it, and never wider
+    /// than it.
     fn of(room: Rect) -> Self {
-        let u = (room.height() / pedal::TALL).min(room.width() / pedal::WIDTH);
+        let u = (room.height() / (stripe::TALL + pedal::TALL)).min(room.width() / pedal::WIDTH);
         let step = pedal::WIDTH * u + GAP;
         Self { room, u, step }
     }
@@ -273,10 +275,16 @@ impl State {
         ui.shrink_clip_rect(row.room.expand(PICKED));
         let long = row.long(places.len());
         let scrolled = self.row.sideways(ui, row.room, (long, 1.0), asks);
-        let size = vec2(pedal::WIDTH, pedal::TALL) * row.u;
-        for (n, place) in places.iter().enumerate() {
+        let size = vec2(pedal::WIDTH, stripe::TALL + pedal::TALL) * row.u;
+        let slot = |n: usize| {
             let left = n as f32 * row.step - scrolled;
-            let at = Rect::from_min_size(row.room.min + vec2(left, 0.0), size);
+            Rect::from_min_size(row.room.min + vec2(left, 0.0), size)
+        };
+        let slots: Vec<Rect> = (0..board.pedals.len()).map(slot).collect();
+        let ids: Vec<BlockId> = board.all().map(|block| block.id).collect();
+        self.presets.only(&ids);
+        for (n, place) in places.iter().enumerate() {
+            let at = slot(n);
             if !at.intersects(row.room) {
                 continue;
             }
@@ -292,7 +300,19 @@ impl State {
                 }
                 Place::Pedal(block) => {
                     let picked = board.picked.is_some_and(|pedal| pedal.id == block.id);
-                    self.pedal(cx, ui, (at, row.u), (block, light, picked), asks);
+                    let (head, body) = at.split_top_bottom_at_y(at.top() + stripe::TALL * row.u);
+                    self.pedal(cx, ui, (body, row.u), (block, light, picked), asks);
+                    let stands = match board.chain {
+                        Chain::Return(_) => Stands::Fixed(None),
+                        _ if n < slots.len() => Stands::In {
+                            chain: board.chain,
+                            at: n,
+                            slots: &slots,
+                        },
+                        _ => Stands::Fixed(Some(Text::LastPedal)),
+                    };
+                    let place = (head, ui.clip_rect(), row.u);
+                    stripe::show(ui, place, (cx, block, stands), &mut self.presets, asks);
                 }
             }
         }

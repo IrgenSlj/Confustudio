@@ -31,6 +31,9 @@ const FOOT_ASIDE: f32 = TABS + 8.0;
 /// it can be read as it is.
 pub(crate) const TAPE: f32 = 29.0;
 const LEAST: f32 = 24.0;
+/// The height of the joystick and of the bench keys beside it, in window
+/// pixels.
+pub(crate) const STICK: f32 = 36.0;
 const MOST: f32 = 1.8;
 /// The bench kept round the fitted device and its tabs, the same on
 /// every side, in window pixels.
@@ -254,17 +257,18 @@ impl Stage {
     /// and the bench over the tapes, in window pixels. As much lies between the
     /// console and the keys, and twice that under the keys: a phone's
     /// browser takes the taps along the page's foot for its own bar.
-    fn bands(window: Vec2) -> (f32, f32) {
+    fn bands(window: Vec2) -> ([f32; 2], f32) {
         let scale = Self::FIT.scale(window);
         let tall = TAPE * larger(scale) * scale;
+        let keys = if sideways(window) { tall } else { STICK };
         let bench = window.y - Self::FIT.height(window) * scale;
-        (tall, (bench - 2.0 * tall) / 4.0)
+        ([tall, keys], (bench - tall - keys) / 4.0)
     }
 
     /// How far over the middle a console rests, at every zoom, for the
     /// [`bands`](Self::bands) over it and under it.
     fn lift(window: Vec2) -> f32 {
-        let (tall, gap) = Self::bands(window);
+        let ([tall, _], gap) = Self::bands(window);
         Self::FIT.centred(Self::FIT.scale(window), window).y - gap - tall
     }
 
@@ -364,11 +368,16 @@ impl Stage {
         (least, most)
     }
 
+    /// How tall a tape is over one console at rest, in window pixels.
+    pub(crate) fn tape(window: Vec2) -> f32 {
+        Self::bands(window).0[0]
+    }
+
     /// The bench keys' row, in window pixels: under one console at rest, as
-    /// wide and as tall as its tapes, however close what shows is.
-    pub(crate) fn keys(window: Vec2) -> Rect {
+    /// wide as it and as tall as the joystick, however close what shows is.
+    pub fn keys(window: Vec2) -> Rect {
         let device = Self::FIT.device(window);
-        let (tall, gap) = Self::bands(window);
+        let ([_, tall], gap) = Self::bands(window);
         let top = device.bottom() + gap;
         Rect::from_x_y_ranges(device.x_range(), top..=top + tall)
     }

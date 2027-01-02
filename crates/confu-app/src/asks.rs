@@ -7,7 +7,9 @@ use confu_engine::status::Show;
 use confu_song::BlockId;
 use confu_widgets::strings::Text;
 use egui::accesskit::{self, ActionData};
-use egui::{Event, EventFilter, Id, Key, PointerButton, Rect, Response, Ui, Vec2};
+use egui::{
+    Event, EventFilter, Id, Key, PointerButton, Pos2, Rect, Response, TouchPhase, Ui, Vec2,
+};
 
 use crate::action::Action;
 use crate::control::{Control, Dial, Sideways, Target};
@@ -42,6 +44,8 @@ pub struct Asks {
     /// by layer and in points: it keeps fingers off what is under it. One
     /// that a finger slides comes with its ID, for [`pull::of`].
     pub over: Vec<(egui::LayerId, Rect, Option<egui::Id>)>,
+    /// The dials: a finger that goes sideways on one is none of its own.
+    pub dials: Vec<u64>,
     /// The pads fingers can land on: each one's owner, where it lies in
     /// points, and its step, or its place when the pads are keys.
     pub pads: Vec<(u64, Rect, usize)>,
@@ -163,7 +167,7 @@ pub(crate) fn steer(
     let turned = match sideways {
         // A tempo is set by the beat, so the wheel takes a line for each.
         _ if matches!(param, Target::Song(Dial::Tempo(_))) => wheel::steps(ui, r),
-        Sideways::Rests | Sideways::Slides => wheel::upright(ui, r),
+        Sideways::Scrolls | Sideways::Slides => wheel::upright(ui, r),
         _ => wheel::turns(ui, r),
     };
     if turned != 0 {
@@ -194,17 +198,47 @@ pub(crate) fn count(up: usize, down: usize) -> i32 {
 
 /// Acts on the press, not the release, so a transport key sounds when the
 /// finger lands; a tap pressed and let go within one frame, as a host
-/// that gathers a frame's input may send it, acts then. Keyboard and
-/// assistive clicks still count.
+/// that gathers a frame's input may send it, acts then. Any finger presses
+/// it, whatever the others hold. Keyboard and assistive clicks still count.
 pub(crate) fn pressed(ui: &Ui, r: &Response) -> bool {
-    let landed = ui.input(|i| {
-        i.events.iter().any(|e| {
+    let on = |at: Pos2| r.interact_rect.contains(at);
+    let (landed, further) = ui.input(|i| {
+        let landed = i.events.iter().any(|e| {
             matches!(e, Event::PointerButton { pos, button: PointerButton::Primary, pressed: true, .. }
-                if r.interact_rect.contains(*pos))
-        })
+                if on(*pos))
+        });
+        // egui's pointer follows one finger; the others come as touches.
+        let further = i.events.iter().find_map(|e| match e {
+            Event::Touch {
+                phase: TouchPhase::Start,
+                pos,
+                ..
+            } if on(*pos) => Some(*pos),
+            _ => None,
+        });
+        (landed, further.filter(|_| !landed))
     });
     (landed && (r.is_pointer_button_down_on() || r.clicked()))
-        || (r.clicked() && !r.clicked_by(PointerButton::Primary))
+        || further.is_some_and(|at| r.enabled() && on_top(ui, r, at))
+        || assisted(r)
+}
+
+/// Whether a keyboard or an assistive tool clicked `r`: no finger did, nor
+/// one that stays on it, which egui calls a click of its own.
+pub(crate) fn assisted(r: &Response) -> bool {
+    r.clicked() && !r.clicked_by(PointerButton::Primary) && !r.long_touched()
+}
+
+/// Whether `r` is the uppermost of what takes a press at `at`.
+fn on_top(ui: &Ui, r: &Response, at: Pos2) -> bool {
+    let ctx = ui.ctx();
+    ctx.layer_id_at(at) == Some(r.layer_id)
+        && ctx.viewport(|v| {
+            let all = v.prev_pass.widgets.get_layer(r.layer_id);
+            let takes =
+                all.filter(|w| w.enabled && w.sense.senses_click() && w.interact_rect.contains(at));
+            takes.last().is_some_and(|w| w.id == r.id)
+        })
 }
 
 /// How a control that also takes a hold was pressed.

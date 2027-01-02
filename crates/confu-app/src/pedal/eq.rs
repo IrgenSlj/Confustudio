@@ -6,13 +6,13 @@ use confu_modules::eq::{BANDS, DESCRIPTOR, KINDS, Kind, RANGE_DB, Response};
 use confu_song::{Block, Command, slot_of};
 use confu_widgets::strings::Text;
 use egui::accesskit::Role;
-use egui::{Align, Color32, Id, Painter, PointerButton, Pos2, Rect, Sense, Stroke, Ui, pos2, vec2};
+use egui::{Align, Color32, Id, Painter, Pos2, Rect, Sense, Stroke, Ui, pos2, vec2};
 
 use super::key::Key;
 use super::screen::{self, COLUMNS, Handle, Way};
 use super::{Face, Knob};
 use crate::action::Action;
-use crate::asks::Asks;
+use crate::asks::{Asks, assisted};
 use crate::control::{Param, Target};
 use crate::curved::Curves;
 use crate::fittings::{CREAM, INK, IVORY, Pen, SOCKET, figures, white};
@@ -370,7 +370,7 @@ pub fn show(
             ui.ctx().request_repaint();
         }
         // Enter, Space or a double click turn it off.
-        if r.double_clicked() || (r.clicked() && !r.clicked_by(PointerButton::Primary)) {
+        if r.double_clicked() || assisted(&r) {
             asks.actions.push(Action::Edit(band.on.set(0.0)));
         }
     }

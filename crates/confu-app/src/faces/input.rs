@@ -223,6 +223,20 @@ impl Console {
 }
 
 impl State {
+    /// Whether `owner` is a slider that goes up and down, or a knob: a finger
+    /// going sideways there is none of its business.
+    pub fn upright(&self, owner: u64) -> bool {
+        self.slots.iter().any(|face| {
+            let live = &face.live;
+            let n = face.zones.iter().position(|&o| o == owner);
+            let slide = n.and_then(|n| n.checked_sub(live.lamps.len()));
+            slide.is_some_and(|n| match live.slides.get(n) {
+                Some(slide) => slide.travel.axis == 1,
+                None => n < live.slides.len() + live.knobs.len(),
+            })
+        })
+    }
+
     /// Puts the slide or the knob whose zone is `owner` back where it
     /// starts. Whether it is one.
     pub fn rest(&mut self, owner: u64) -> bool {

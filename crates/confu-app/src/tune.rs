@@ -76,7 +76,7 @@ pub(crate) fn dials(
         caption: Text::KeyBox,
         value: Some(i32::from(now.key)),
         range: 0..=11,
-        rest: None,
+        rest: Some(i32::from(Scale::default().key)),
         unit: UNIT,
         stride: 1,
         shown: &|key| (play::letter(key).to_owned(), play::letter(key).to_owned()),
@@ -95,7 +95,10 @@ pub(crate) fn dials(
         caption: Text::ScaleBox,
         value: shape.map(|at| at as i32),
         range: 0..=SCALES.len() as i32 - 1,
-        rest: None,
+        rest: Shape::ALL
+            .iter()
+            .position(|&s| s == Shape::default())
+            .map(|at| at as i32),
         unit: UNIT,
         stride: 1,
         shown: &|at| {

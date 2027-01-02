@@ -6,6 +6,24 @@ use egui::{Context, Id, Pos2, Response, Ui, Vec2, vec2};
 
 use confu_surface::{Hold, Point, SLOP};
 
+/// Which way a finger that has gone `by` pixels goes on a control,
+/// once it has shown it: whether across. A finger rolls as it presses, so
+/// up or down wins: a swipe goes twice as far across.
+pub(crate) fn across(by: Vec2) -> Option<bool> {
+    let (x, y) = (by.x.abs(), by.y.abs());
+    if x >= SLOP && x > 2.0 * y {
+        Some(true)
+    } else {
+        (y >= SLOP).then_some(false)
+    }
+}
+
+/// How far up or down a finger that has gone `by` is once the control
+/// follows it: from where it showed its way, so that nothing jumps.
+pub(crate) fn slack(by: Vec2) -> f32 {
+    SLOP * by.y.signum()
+}
+
 /// Where a pull is in its life.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum State {
@@ -28,6 +46,9 @@ pub(crate) struct Pull {
     pub at: Pos2,
     /// How far it has gone since it landed.
     pub gone: Vec2,
+    /// How far down it has turned what it is on, from where it showed that
+    /// it goes up or down: nothing until then, nor if it goes across.
+    pub turned: f32,
     /// Whether it ended as the second of two quick taps.
     pub twice: bool,
     /// Whether it has gone further than a tap: what scrolls waits for
@@ -65,6 +86,10 @@ struct Track {
     at: Point,
     /// Where it landed, moved along when another finger takes over.
     from: Point,
+    /// Whether it goes across, once it has shown it, and how far it had gone
+    /// along by then.
+    across: Option<bool>,
+    lost: f32,
     twice: bool,
     slides: bool,
 }
@@ -93,6 +118,8 @@ impl Pulls {
             state: State::Held,
             at,
             from: at,
+            across: None,
+            lost: 0.0,
             twice: false,
             slides: false,
         });
@@ -111,12 +138,24 @@ impl Pulls {
         for p in self.0.iter_mut().filter(|p| p.hold == hold) {
             p.at = at;
             p.slides |= at.distance(p.from) >= SLOP;
+            if p.across.is_none() {
+                let by = vec2(at.x - p.from.x, at.y - p.from.y);
+                (p.across, p.lost) = (across(by), slack(by));
+            }
         }
+    }
+
+    /// What `hold` is on and where it landed, if it goes across.
+    pub fn sideways(&self, hold: Hold) -> Option<(u64, Point)> {
+        let mut held = self.0.iter().filter(|p| p.state == State::Held);
+        let p = held.find(|p| p.hold == hold && p.across == Some(true))?;
+        Some((p.owner, p.from))
     }
 
     /// It ended as `state`.
     pub fn end(&mut self, hold: Hold, state: State) {
-        for p in self.0.iter_mut().filter(|p| p.hold == hold) {
+        let held = |p: &&mut Track| p.hold == hold && p.state == State::Held;
+        for p in self.0.iter_mut().filter(held) {
             p.state = state;
         }
     }
@@ -141,6 +180,10 @@ impl Pulls {
                 state: p.state,
                 at: Pos2::new(p.at.x, p.at.y) / scale,
                 gone: vec2(p.at.x - p.from.x, p.at.y - p.from.y) / scale,
+                turned: match p.across {
+                    Some(false) => (p.at.y - p.from.y - p.lost) / scale,
+                    _ => 0.0,
+                },
                 twice: p.twice,
                 slides: p.slides,
             };

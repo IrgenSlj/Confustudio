@@ -19,7 +19,7 @@ use crate::asks::Asks;
 use crate::bar::Look;
 use crate::black::{self, page as column};
 use crate::chains;
-use crate::chooser;
+use crate::chooser::{self, Chooser};
 use crate::colour::Picker;
 use crate::control::Held;
 use crate::mode::Cx;
@@ -110,8 +110,9 @@ pub struct State {
     /// last scrolled to.
     row: Roll,
     turned: Option<BlockId>,
-    /// What it keeps of the pedals it shows.
+    /// What it keeps of the pedals it shows, and their presets.
     shown: Pedals,
+    presets: Chooser,
     faces: Faces,
 }
 
@@ -122,6 +123,7 @@ impl State {
             || self.naming.is_some()
             || self.asking.of().is_some()
             || self.colour.is_open()
+            || self.presets.hold_escape()
     }
 
     /// Lays the machines for a new track on the pads.
@@ -142,6 +144,7 @@ impl State {
         self.naming = None;
         self.asking.end();
         self.colour = Picker::default();
+        self.presets.escape();
     }
 
     /// Draws what `shows` over `rect`, the pedals of the chain that `rack`

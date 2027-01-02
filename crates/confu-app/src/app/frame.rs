@@ -87,6 +87,7 @@ impl App {
             asks.zones.clear();
             asks.glide = None;
             asks.over.clear();
+            asks.dials.clear();
             asks.wheel = Vec2::ZERO;
         }
         // The wheel no control took pans the device while it is zoomed in.
@@ -422,6 +423,7 @@ impl App {
         self.ctx.run_ui(input, |ui| {
             asks.controls.clear();
             asks.over.clear();
+            asks.dials.clear();
             asks.pads.clear();
             asks.strip.clear();
             asks.zones.clear();

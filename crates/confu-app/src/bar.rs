@@ -19,7 +19,7 @@
 //! step that plays, as a slider like the steps screen.
 
 use confu_session::{Clip, Session};
-use confu_song::{Command, Pages, STEPS};
+use confu_song::{Command, DEFAULT_LENGTH, Pages, STEPS};
 use confu_widgets::paint;
 use confu_widgets::strings::Text;
 use confu_widgets::style::colour;
@@ -394,7 +394,7 @@ fn lock_box(
         caption,
         value: step.map(|s| lock.value(project, track, s)),
         range: lock.range(track),
-        rest: None,
+        rest: Some(lock.value(project, track, &track.default_step())),
         unit: drag_unit(lock),
         stride: lock.stride(),
         shown: &|v| lock.shown(track, v),
@@ -487,9 +487,10 @@ fn screen(
     let r = asks::tip(r, Text::Steps);
     let shift = ui.input(|i| i.modifiers.shift);
     // A drag shows where it would set the length; letting go sets it.
+    asks.dials.push(r.id.value());
     let pull = pull::of(ui, &r);
     let shown = (pull.filter(|p| p.state != State::Cancelled)).map_or(length, |p| {
-        moved(length, (-p.gone.y / DRAG_STEP).round() as i32)
+        moved(length, (-p.turned / DRAG_STEP).round() as i32)
     });
     if shown != length && pull.is_some_and(|p| p.state == State::Dropped) {
         asks.actions.push(Action::Length {
@@ -500,6 +501,10 @@ fn screen(
     }
 
     let mut to = Vec::new();
+    // Two quick taps put it back to a new track's.
+    if pull.is_some_and(|p| p.twice) && length != DEFAULT_LENGTH {
+        to.push((DEFAULT_LENGTH, shift));
+    }
     if r.has_focus() {
         let filter = EventFilter {
             horizontal_arrows: true,

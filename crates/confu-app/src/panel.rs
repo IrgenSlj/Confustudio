@@ -27,7 +27,6 @@ use crate::chains;
 use crate::control::Held;
 use crate::mode::{Cx, Mode};
 use crate::room::{INSET, WIDTH};
-use crate::set::Product;
 use crate::stage::OUTBOARD;
 use crate::view::Bench;
 use crate::views::Views;
@@ -176,7 +175,7 @@ fn veil(ui: &Ui, screen: Rect, (key, refocus): (Id, &mut Option<Id>), asks: &mut
 pub fn show(
     ui: &Ui,
     (views, cx): (&mut Views, &Cx<'_>),
-    bench: Bench,
+    (bench, beside): (Bench, Panels),
     (close, keys): (&Icon, [Id; 2]),
     asks: &mut Asks,
 ) {
@@ -205,13 +204,10 @@ pub fn show(
         ..*cx
     };
     let mut refocus = None;
-    // On the pads' place they are the middle's.
-    let song = bench.product == Product::Gb1 && !cx.settings.on_pads;
-    let mixer = matches!(bench.product, Product::Mx1(_));
     let sides = [
-        (Side::Instrument, open.instrument && song, keys[0]),
-        (Side::Effects, open.effects && song, keys[1]),
-        (Side::Pedals, open.pedals && mixer, keys[1]),
+        (Side::Instrument, beside.instrument, keys[0]),
+        (Side::Effects, beside.effects, keys[1]),
+        (Side::Pedals, beside.pedals, keys[1]),
     ];
     for (side, shown, key) in sides {
         if !shown {

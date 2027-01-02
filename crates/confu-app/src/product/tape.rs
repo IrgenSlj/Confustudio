@@ -15,8 +15,7 @@ use confu_widgets::style::colour;
 use confu_widgets::tokens::{Rgba, Tokens};
 
 use crate::action::Action;
-use crate::asks::DOUBLE_TAP_MS;
-use crate::asks::{Asks, pressed, tip};
+use crate::asks::{Asks, DOUBLE_TAP_MS, assisted, pressed, tip};
 use crate::chassis::PAD;
 use crate::order;
 use crate::pull::{self, Pull, State};
@@ -357,9 +356,8 @@ fn hold(
         // A finger's second tap of a double tap answers nothing; a
         // keyboard or assistive press does.
         let meant = |r: &Response| {
-            r.clicked()
-                && (!r.clicked_by(PointerButton::Primary)
-                    || (now - since) * 1000.0 >= DOUBLE_TAP_MS)
+            assisted(r)
+                || r.clicked_by(PointerButton::Primary) && (now - since) * 1000.0 >= DOUBLE_TAP_MS
         };
         let [delete, cancel] = question(ui, rect, tape, look);
         if meant(&delete) {

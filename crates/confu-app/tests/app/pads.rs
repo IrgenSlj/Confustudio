@@ -432,7 +432,7 @@ fn a_held_preset_sets_every_track_in_one_step() {
 #[test]
 fn the_steps_screen_drags_and_takes_keys() {
     let mut d = Driver::new();
-    let up = vec2(0.0, -80.0 * d.scale());
+    let up = vec2(0.0, -80.0 * d.scale() - SLOP);
     d.drag_by(Text::Steps.name(), up);
     assert_eq!(d.length(), 26, "a step every eight points up");
     d.key("KeyZ", Modifiers::COMMAND);

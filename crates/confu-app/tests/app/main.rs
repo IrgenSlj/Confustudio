@@ -24,6 +24,9 @@ use egui::{
 };
 use std::cell::OnceCell;
 
+/// How far a finger goes, in the page's pixels, before a control follows it.
+const SLOP: f32 = confu_surface::SLOP;
+
 /// The mouse's contact, as the page names it.
 const MOUSE: u64 = 1;
 
@@ -796,6 +799,7 @@ mod exports;
 mod faders;
 mod fine;
 mod foot;
+mod gestures;
 mod groups;
 mod hand;
 mod held;

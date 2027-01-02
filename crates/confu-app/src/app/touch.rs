@@ -141,6 +141,12 @@ impl App {
             || self.strip_zones.iter().any(|k| k.0 == zone.owner)
     }
 
+    /// Who takes a finger that lands at `at`, in the page's pixels; 0 for a
+    /// key and for what keeps it off the bench.
+    pub fn lands_on(&self, at: Pos2) -> Option<u64> {
+        landing(&self.zones, Point::new(at.x, at.y), 0.0).map(|zone| zone.owner)
+    }
+
     /// Whether what `at` lies on scrolls under a finger.
     fn scrolls(&self, at: Point) -> bool {
         let on = |z: &Zone| z.policy == Policy::Slides && z.rect.contains(at);
@@ -282,6 +288,7 @@ impl App {
         // What is out of the window takes no finger.
         self.zones
             .retain(|z| z.rect.min.x < z.rect.max.x && z.rect.min.y < z.rect.max.y);
+        self.dials = core::mem::take(&mut asks.dials);
         self.controls.clear();
         self.controls
             .extend(asks.controls.drain(..).map(|c| c.scaled(scale)));

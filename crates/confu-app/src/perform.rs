@@ -672,8 +672,7 @@ impl Mode for State {
                     }
                     Some(Part::Share) => self.bars.down(hold, at),
                     Some(Part::Fader) => {
-                        let cap = at.x - self.sheet.cap(self.scenes.x()).center().x;
-                        self.scenes.grab(hold, (at.x, cap), now_ms);
+                        self.scenes.grab(hold, at, now_ms);
                     }
                     Some(part) => {
                         if let Some(end) = part.end() {
@@ -684,7 +683,7 @@ impl Mode for State {
                 }
             }
             Finger::Move { hold, at } => {
-                self.scenes.moved(hold, at.x, cx.slop);
+                self.scenes.moved(hold, at, cx.slop);
                 out.extend(self.bars.moved(hold, at, cx.slop, cx.share));
                 if let Some(thumb) = self.push.as_mut().filter(|t| t.hold == hold) {
                     thumb.push = self.sheet.push(at);
@@ -819,7 +818,7 @@ impl State {
                 node.add_action(accesskit::Action::Click);
             }
         });
-        asks::steer(ui, &r, target, travel, Sideways::Rests, asks);
+        asks::steer(ui, &r, target, travel, Sideways::Scrolls, asks);
         if part == Part::Tempo {
             let taps = clicks(ui, &r);
             asks.actions
@@ -832,7 +831,7 @@ impl State {
             per_point: [0.0, -1.0 / f64::from(asks.turn.unwrap_or(knob::TURN))],
             target,
             also: None,
-            sideways: Sideways::Rests,
+            sideways: Sideways::Scrolls,
             // Taps on the tempo count its beat.
             resets: part != Part::Tempo,
             layer: r.layer_id,

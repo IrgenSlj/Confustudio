@@ -220,7 +220,7 @@ fn fader(
     ui.ctx().accesskit_node_builder(r.id, |node| {
         node.set_value(target.reads(project, value));
     });
-    steer(ui, &r, target, travel, Sideways::Turns, asks);
+    steer(ui, &r, target, travel, Sideways::Scrolls, asks);
     focus(ui, &r, 4.0 * u, set.tokens);
     let value = asks.reads(&r).then(|| target.reads(project, reads));
     write(value.as_deref());
@@ -231,7 +231,7 @@ fn fader(
         per_point: [0.0, -1.0 / f64::from(key::run(rect, u).max(u))],
         target,
         also: None,
-        sideways: Sideways::Turns,
+        sideways: Sideways::Scrolls,
         resets: true,
         layer: r.layer_id,
     });

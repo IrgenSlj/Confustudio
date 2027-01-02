@@ -210,7 +210,11 @@ impl Handle<'_> {
         if let Some(v) = set_to {
             asks.actions.push(Action::Edit(lead.target.set(v)));
         }
-        for steps in [asked, wheel::turns(ui, &r)] {
+        let turned = match self.ways {
+            [None, _] => wheel::upright(ui, &r),
+            _ => wheel::turns(ui, &r),
+        };
+        for steps in [asked, turned] {
             if steps != 0 {
                 let command = by(lead.target, project, f64::from(steps) * lead.steps[0]);
                 asks.actions.push(turn(&r, self.leads, command));
@@ -246,7 +250,11 @@ impl Handle<'_> {
             per_point: first.0,
             target: first.1,
             also: also.map(|(per_point, target)| Also { per_point, target }),
-            sideways: Sideways::Turns,
+            // One that only goes up and down is a slider like any.
+            sideways: match self.ways {
+                [None, _] => Sideways::Scrolls,
+                _ => Sideways::Turns,
+            },
             resets: self.resets,
             layer: r.layer_id,
         });

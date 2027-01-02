@@ -4,7 +4,7 @@
 
 use confu_song::{BlockId, End, Project, morph};
 use confu_widgets::strings::Text;
-use egui::{Ui, WidgetInfo, accesskit};
+use egui::{Pos2, Ui, WidgetInfo, accesskit};
 
 use super::{Part, Source, State, TAP_MS, clicks, draw, zone};
 use crate::action::Action;
@@ -18,7 +18,6 @@ const DOUBLE_MS: f64 = 400.0;
 /// How far the fader's cap goes from A to B, and half of what a finger
 /// takes it by, in points.
 pub const THROW: f32 = 102.6;
-const GRAB: f32 = 22.0;
 /// How far an arrow key moves the fader.
 const KEY_STEP: f32 = 0.01;
 /// How many of those a step of the wheel goes.
@@ -31,7 +30,7 @@ pub struct Scenes {
     holds: Vec<(End, Source)>,
     /// The fingers on A and B, and when each landed.
     presses: Vec<(u64, End, f64)>,
-    /// The last tap on A or B, and on the fader's cap.
+    /// The last tap on A or B, and on the fader.
     tapped: Option<(End, f64)>,
     lifted: Option<f64>,
     /// The finger that moves the fader.
@@ -47,11 +46,12 @@ struct Slide {
     /// Where the fader stood as it landed.
     rest: f32,
     /// Where it took the cap, in points, and whether it moves it yet.
-    from: f32,
+    from: Pos2,
     moves: bool,
-    /// When it landed, and whether on the cap.
+    /// Whether it went up or down the fader, which is no tap.
+    strays: bool,
+    /// When it landed.
     since: f64,
-    cap: bool,
 }
 
 /// What a finger that lifts from the fader asks.
@@ -142,39 +142,40 @@ impl Scenes {
         self.slide = None;
     }
 
-    /// A finger lands on the fader at `at` points across, `cap` points from
-    /// its cap: it takes over from any other, and nothing jumps.
-    pub fn grab(&mut self, hold: u64, (at, cap): (f32, f32), now_ms: f64) {
+    /// A finger lands on the fader at `at`, in points: it takes over
+    /// from any other, and nothing jumps.
+    pub fn grab(&mut self, hold: u64, at: Pos2, now_ms: f64) {
         self.slide = Some(Slide {
             hold,
             rest: self.x,
             from: at,
             moves: false,
+            strays: false,
             since: now_ms,
-            cap: cap.abs() <= GRAB,
         });
     }
 
-    /// The finger `hold` goes to `at` points across.
-    pub fn moved(&mut self, hold: u64, at: f32, slop: f32) {
+    /// The finger `hold` goes to `at`.
+    pub fn moved(&mut self, hold: u64, at: Pos2, slop: f32) {
         let Some(slide) = self.slide.as_mut().filter(|s| s.hold == hold) else {
             return;
         };
-        let gone = at - slide.from;
+        let gone = at.x - slide.from.x;
+        slide.strays |= (at.y - slide.from.y).abs() >= slop;
         if !slide.moves {
             if gone.abs() < slop {
                 return;
             }
             // It starts from here, so the cap does not jump.
             slide.moves = true;
-            slide.from += slop * gone.signum();
+            slide.from.x += slop * gone.signum();
         }
-        self.x = (slide.rest + (at - slide.from) / THROW).clamp(0.0, 1.0);
+        self.x = (slide.rest + (at.x - slide.from.x) / THROW).clamp(0.0, 1.0);
     }
 
     /// The finger `hold` lifts, or is `called_off`: then the fader goes
     /// back to where it found it. A tap on a latched end lets it go, and
-    /// two taps latch it; two on the cap centre it.
+    /// two taps latch it; two on the fader centre it.
     pub fn lift(&mut self, hold: u64, called_off: bool, now_ms: f64) -> Lifted {
         self.holds.retain(|h| h.1 != Source::Finger(hold));
         if let Some(at) = self.presses.iter().position(|p| p.0 == hold) {
@@ -194,7 +195,7 @@ impl Scenes {
         };
         if called_off {
             self.x = slide.rest;
-        } else if !slide.moves && now_ms - slide.since <= TAP_MS {
+        } else if !slide.moves && !slide.strays && now_ms - slide.since <= TAP_MS {
             if self.end().is_some() {
                 self.used();
                 return Lifted::Mute;
@@ -203,9 +204,9 @@ impl Scenes {
                 .lifted
                 .take()
                 .is_some_and(|at| now_ms - at <= DOUBLE_MS);
-            if again && slide.cap {
+            if again {
                 self.x = 0.5;
-            } else if slide.cap {
+            } else {
                 self.lifted = Some(now_ms);
             }
         }
